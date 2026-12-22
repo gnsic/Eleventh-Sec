@@ -130,13 +130,15 @@ fun Project.split(clipId: Long, at: Int): Created? {
         sourceIn = clip.sourceAt(k),
         speedSpan = 0,
         props = clip.props.shifted(-k),
-        fadeIn = clip.fadeIn.copy(hidden = clip.fadeIn.hidden + k),
+        // Geçiş olan uçta solma zaten uygulanmıyordu; sağ parçada ortaya çıkmamalı.
+        fadeIn = if (clip.transitionIn != null) Fade() else clip.fadeIn.copy(hidden = clip.fadeIn.hidden + k),
         transitionIn = null,
     )
+    val nextTransition = layerOf(clipId)!!.clips.firstOrNull { it.start == clip.end }?.transitionIn
     val left = clip.copy(
         duration = k,
         speedSpan = 0,
-        fadeOut = clip.fadeOut.copy(hidden = clip.fadeOut.hidden + right.duration),
+        fadeOut = if (nextTransition != null) Fade() else clip.fadeOut.copy(hidden = clip.fadeOut.hidden + right.duration),
     )
     return Created(copy(nextId = nextId + 1).replace(clipId, listOf(left, right)).normalized(), right.id)
 }
