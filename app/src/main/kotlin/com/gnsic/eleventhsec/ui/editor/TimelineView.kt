@@ -217,7 +217,10 @@ class TimelineView(context: Context, private var project: Project, private val l
             val hit = pressed
             if (mode == Mode.IDLE && hit is Hit.OnClip) startMove(hit.clipId)
         }
-    })
+    }).apply {
+        // Çift dokunuşun burada işi yok; dinlenseydi bir dokunuşun hemen ardından gelen hareket ona sayılıp yutulurdu.
+        setOnDoubleTapListener(null)
+    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         lastX = event.x

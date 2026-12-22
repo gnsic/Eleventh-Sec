@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PointF
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.gnsic.eleventhsec.R
 import com.gnsic.eleventhsec.TestMedia
@@ -186,6 +188,34 @@ class EditorScreenTest {
         ui.drag(at(clip.end, 0, dx = 12f), at(clip.end - 39, 0, dx = 12f))
         assertEquals("kafa yerinde durur", clip.end - 40, ui.main { editor!!.frame })
         assertEquals("klip kafada biter", clip.end - 40, clips.single().end)
+    }
+
+    /** Klibe dokunup hemen ucunu çeken parmağın hareketi, çift dokunuşun parçası sanılıp yutulmamalı. */
+    @Test
+    fun draggingRightAfterATapStillTrims() {
+        open { it.insertMedia(listOf(probe("quad.png")), 0, null)!!.project }
+        val clip = clips.single()
+        seek(clip.end - 40)
+        val timeline = ui.view<TimelineView>(editor!!)
+        // Hareketler tek seferde verilir; yavaş emülatörde araya uzun süre girip hatayı gizlemesin.
+        ui.main {
+            val y = timeline.geometry.top(0) + timeline.geometry.metrics.row / 2
+            val start = SystemClock.uptimeMillis()
+            fun send(action: Int, downAt: Long, at: Long, x: Float) {
+                val event = MotionEvent.obtain(start + downAt, start + at, action, x, y, 0)
+                timeline.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            val middle = timeline.geometry.x(clip.end - 20)
+            send(MotionEvent.ACTION_DOWN, 0, 0, middle)
+            send(MotionEvent.ACTION_UP, 0, 50, middle)
+            val from = timeline.geometry.x(clip.end) + 12
+            val to = timeline.geometry.x(clip.end - 30) + 12
+            send(MotionEvent.ACTION_DOWN, 150, 150, from)
+            for (i in 1..10) send(MotionEvent.ACTION_MOVE, 150, 150 + i * 16L, from + (to - from) * i / 10)
+            send(MotionEvent.ACTION_UP, 150, 400, to)
+        }
+        assertEquals("parmağın gittiği kadar kırpılır", clip.end - 30, clips.single().end)
     }
 
     /** Görselin ve metnin süresi ucundan çekilerek uzatılır; kenarda bekleyen parmak projenin sonunda takılmamalı. */
