@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
 
 /**
  * Çok katmanlı zaman çizelgesi. Oynatma kafası ortada sabittir, çizelge altından tam kareler halinde
- * kayar. Yalnızca görünen klipler çizilir ve çizim sırasında bellek ayrılmaz.
+ * kayar. Yalnızca görünen klipler çizilir.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class TimelineView(context: Context, private var project: Project, private val listener: Listener) : View(context) {
@@ -230,7 +230,11 @@ class TimelineView(context: Context, private var project: Project, private val l
             downX = event.x
             downY = event.y
             downFrame = geometry.frame
-            pressed = geometry.hit(project, selection, event.x, event.y)
+            val hit = geometry.hit(project, selection, event.x, event.y)
+            pressed = hit
+            // Algılayıcı uzun basmadan sonraki sürüklemeyi ve dokunuşu yok sayar. Basılı tutmak yalnızca
+            // taşınabilen klipte anlamlıdır; tutamaçta ya da boş yerde bekleyen parmak yine iş görmeli.
+            gestures.setIsLongpressEnabled(hit is Hit.OnClip && !isLocked(hit.clipId))
         }
         if (mode != Mode.ZOOM) gestures.onTouchEvent(event)
         when (event.actionMasked) {
@@ -295,13 +299,14 @@ class TimelineView(context: Context, private var project: Project, private val l
         postInvalidateOnAnimation()
     }
 
+    private fun isLocked(clipId: Long) = project.layerOf(clipId)?.locked != false
+
     private fun startTrim(edge: Hit.Edge) {
-        if (project.layerOf(edge.clipId)?.locked != false) return
-        begin(Mode.TRIM, edge.clipId)
+        if (!isLocked(edge.clipId)) begin(Mode.TRIM, edge.clipId)
     }
 
     private fun startMove(clipId: Long) {
-        if (project.layerOf(clipId)?.locked != false) return
+        if (isLocked(clipId)) return
         listener.onSelect(Selection.OfClip(clipId))
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         begin(Mode.MOVE, clipId)

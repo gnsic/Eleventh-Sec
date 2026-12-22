@@ -1,11 +1,12 @@
 package com.gnsic.eleventhsec.core.io
 
 import com.gnsic.eleventhsec.core.model.Project
+import java.io.IOException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-class ProjectFormatException(message: String, cause: Throwable? = null) : Exception(message, cause)
+class ProjectFormatException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /** Proje dosyasının JSON biçimi. */
 object ProjectJson {

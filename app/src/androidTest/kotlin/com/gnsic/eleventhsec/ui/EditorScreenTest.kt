@@ -165,6 +165,21 @@ class EditorScreenTest {
         assertEquals(2, clips.size)
     }
 
+    /** Parmağını koyup bir an bekleyen de kırpabilmeli ve çizelgeyi kaydırabilmeli. */
+    @Test
+    fun draggingAfterAPauseStillTrimsAndScrubs() {
+        open { it.insertMedia(listOf(probe("n30.mp4")), 0, null)!!.project }
+        val clip = clips.single()
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        seek(clip.end)
+        ui.drag(at(clip.end, 0, dx = 12f), at(clip.end - 30, 0, dx = 12f), holdMs = 900)
+        assertTrue("kırpılmadı: ${clips.single().duration}", clips.single().duration in clip.duration - 35..clip.duration - 25)
+        seek(0)
+        val empty = at(0, 1)
+        ui.drag(empty, PointF(empty.x - 300, empty.y), holdMs = 900)
+        assertTrue("kaymadı: ${editor!!.frame}", ui.main { editor!!.frame } > 10)
+    }
+
     @Test
     fun scrubbingZoomingAndCutJumpsStayOnFrames() {
         open { it.insertMedia(listOf(probe("n30.mp4")), 0, null)!!.project.let { p -> p.split(p.layers[0].clips[0].id, 45)!!.project } }
@@ -244,7 +259,8 @@ class EditorScreenTest {
         val row = project.layers.indexOfFirst { image in it.clips }
         seek(image.start)
         val marker = at(image.start, row)
-        ui.tap(marker.x, marker.y)
+        // Parmağını hemen kaldırmayanın dokunuşu da sayılır.
+        ui.drag(marker, marker, holdMs = 700, steps = 0)
         assertEquals(Selection.OfCut(image.id), selection)
         ui.waitFor(ui.string(R.string.transition_crossfade))
         ui.shot("40-gecis-paneli")
@@ -276,6 +292,58 @@ class EditorScreenTest {
         assertEquals(200, project.findClip((selection as Selection.OfClip).id)!!.speedPct)
         ui.shot("52-yatay-hiz")
         assertEquals("kare korunur", 30, ui.main { editor!!.frame })
+    }
+
+    @Test
+    fun backClosesThePanelThenTheSelectionThenTheEditor() {
+        open { it.insertMedia(listOf(probe("n30.mp4")), 0, null)!!.project }
+        val clip = Selection.OfClip(clips.single().id)
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        ui.tap(R.string.panel_speed)
+        ui.waitFor(ui.string(R.string.percent, "200"))
+        ui.back()
+        ui.waitFor(ui.string(R.string.split))
+        assertEquals("panel kapanınca klip seçili kalmalı", clip, selection)
+        ui.back()
+        assertEquals(Selection.None, selection)
+        assertFalse(ui.main { editor!!.isFinishing })
+        ui.back()
+        ui.waitUntil("düzenleyici kapanmadı") { editor!!.isDestroyed }
+    }
+
+    /** Oynatıp doğru anda "Böl"e basmak en doğal kesme yoludur; oynatma klibin başından başlasa da çalışmalı. */
+    @Test
+    fun clipsAreSplitWhilePlaying() {
+        open { it.insertMedia(listOf(probe("n30.mp4")), 0, null)!!.project }
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        assertFalse(ui.isEnabled(ui.string(R.string.split)))
+        ui.tap(R.string.play)
+        ui.waitUntil("oynamadı") { editor!!.frame > 3 }
+        ui.waitUntil("oynarken bölünemiyor") { ui.isEnabled(ui.string(R.string.split)) }
+        ui.tap(R.string.split)
+        ui.waitUntil("bölünmedi") { editor!!.project.layers.single().clips.size == 2 }
+        val cut = clips[1].start
+        assertTrue("kesme: $cut", cut in 4 until 240)
+        assertEquals("parçalar bitişik ve tam karede", cut, clips[0].end)
+        assertTrue("oynatma sürmeli", ui.isShown(ui.string(R.string.pause)))
+        ui.tap(R.string.pause)
+    }
+
+    @Test
+    fun unreadableProjectClosesInsteadOfCrashing() {
+        val file = java.io.File(ui.context.filesDir, "projects/bozuk.json").apply {
+            parentFile!!.mkdirs()
+            writeText("{ bozuk")
+        }
+        try {
+            val monitor = ui.instrumentation.addMonitor(EditorActivity::class.java.name, null, false)
+            ui.context.startActivity(EditorActivity.intent(ui.context, "bozuk").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val activity = monitor.waitForActivityWithTimeout(20_000)
+            assertNotNull("açılmadı", activity)
+            ui.waitUntil("kapanmadı") { activity.isDestroyed }
+        } finally {
+            file.delete()
+        }
     }
 
     private fun openWithLostImage() = open { p ->

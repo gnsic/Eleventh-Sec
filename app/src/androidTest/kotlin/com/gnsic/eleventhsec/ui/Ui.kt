@@ -10,15 +10,16 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import com.gnsic.eleventhsec.TestOutput
 import com.gnsic.eleventhsec.core.model.Project
 import com.gnsic.eleventhsec.data.Projects
 import com.gnsic.eleventhsec.ui.editor.EditorActivity
-import java.io.File
 import org.junit.Assert.fail
 
 /** Ekrana gerçek dokunuşlar gönderir. Düğmeleri ekran okuyucunun gördüğü adlarıyla bulur. */
@@ -103,6 +104,11 @@ class Ui {
         if ((node.text?.toString() == text || node.contentDescription?.toString() == text) && wanted(node)) return node
         for (i in 0 until node.childCount) node.getChild(i)?.let { child -> search(child, text, wanted) }?.let { return it }
         return null
+    }
+
+    fun back() {
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        instrumentation.waitForIdleSync()
     }
 
     // --- parmak
@@ -218,12 +224,11 @@ class Ui {
         SystemClock.sleep(1000)
     }
 
-    /** İncelemek için ekran görüntüsü; `adb pull /sdcard/Android/data/com.gnsic.eleventhsec/files/shots`. */
+    /** İncelemek için ekran görüntüsü. */
     fun shot(name: String) {
         instrumentation.waitForIdleSync()
         SystemClock.sleep(250)
         val image = automation.takeScreenshot() ?: return
-        val file = File(context.getExternalFilesDir("shots"), "$name.png")
-        file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        TestOutput.file("shots/$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

@@ -16,14 +16,14 @@ class ProjectStore(private val folder: File) {
     fun list(): List<Entry> = files().map { file ->
         val project = try {
             ProjectJson.decode(file.readText())
-        } catch (_: ProjectFormatException) {
-            null
         } catch (_: IOException) {
             null
         }
         Entry(file.name.removeSuffix(SUFFIX), project, file.lastModified())
     }.sortedByDescending { it.modified }
 
+    /** Sürmekte olan bir kayıt varsa bitmesini bekler. */
+    @Synchronized
     fun load(id: String): Project = ProjectJson.decode(file(id).readText())
 
     @Synchronized
@@ -41,10 +41,17 @@ class ProjectStore(private val folder: File) {
         file(id).delete()
     }
 
+    /** Adı, dosyanın o anki haline yazar; ekrandaki eski bir kopya son düzenlemeleri ezemez. */
+    fun rename(id: String, name: String) = save(load(id).copy(name = name))
+
     fun duplicate(id: String, name: String): Project = load(id).copy(id = newId(), name = name).also(::save)
 
-    /** Projelerin başvurduğu bütün dosya adresleri. */
-    fun usedUris(): Set<String> = list().flatMapTo(HashSet()) { entry -> entry.project?.assets?.values.orEmpty().map { it.uri } }
+    /** Projelerin başvurduğu bütün dosya adresleri; okunamayan bir proje varsa bilinemez (null). */
+    fun usedUris(): Set<String>? {
+        val used = HashSet<String>()
+        for (entry in list()) (entry.project ?: return null).assets.values.mapTo(used) { it.uri }
+        return used
+    }
 
     private fun files(): List<File> = folder.listFiles { file -> file.name.endsWith(SUFFIX) }.orEmpty().toList()
 

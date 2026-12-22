@@ -20,7 +20,7 @@ class Projects private constructor(private val context: Context) {
 
     /** Hiçbir projenin kullanmadığı dosya izinlerini bırakır; sistemin verdiği izin sayısı sınırlıdır. */
     fun releaseUnused() {
-        val used = store.usedUris()
+        val used = store.usedUris() ?: return
         for (grant in context.contentResolver.persistedUriPermissions) {
             if (grant.uri.toString() in used) continue
             context.contentResolver.releasePersistableUriPermission(grant.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -49,17 +49,17 @@ class Projects private constructor(private val context: Context) {
 class AutoSave(private val projects: Projects, private val onError: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var pending: Project? = null
-    private val save = Runnable(::write)
+    private val later = Runnable(::save)
 
     fun changed(project: Project) {
         pending = project
-        main.removeCallbacks(save)
-        main.postDelayed(save, DELAY_MS)
+        main.removeCallbacks(later)
+        main.postDelayed(later, DELAY_MS)
     }
 
     /** Bekleyen kaydı bitirir; ekran kapanırken çağrılır. */
     fun flush() {
-        write()
+        save()
         try {
             projects.io.submit {}.get(2, TimeUnit.SECONDS)
         } catch (_: TimeoutException) {
@@ -67,8 +67,9 @@ class AutoSave(private val projects: Projects, private val onError: () -> Unit) 
         }
     }
 
-    private fun write() {
-        main.removeCallbacks(save)
+    /** Bekleyen kaydı gecikmeden sıraya koyar; bitmesini beklemez. */
+    fun save() {
+        main.removeCallbacks(later)
         val project = pending ?: return
         pending = null
         projects.io.execute {

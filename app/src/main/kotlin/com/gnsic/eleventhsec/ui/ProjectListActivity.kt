@@ -1,6 +1,7 @@
 package com.gnsic.eleventhsec.ui
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
 import android.text.TextUtils
@@ -33,10 +34,18 @@ class ProjectListActivity : Activity() {
     private var entries: List<ProjectStore.Entry> = emptyList()
     private lateinit var empty: View
 
+    /** Düzenleyici açılıyor. Art arda iki dokunuş, birbirinin kaydını ezen iki düzenleyici açmamalı. */
+    private var opening = false
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        // Dosya yöneticisinden "Aç" ile başlatılan uygulamada simgeye dokunmak bu ekranı düzenleyicinin üstüne açar.
+        if (!isTaskRoot && intent.hasCategory(Intent.CATEGORY_LAUNCHER) && intent.action == Intent.ACTION_MAIN) {
+            finish()
+            return
+        }
         projects = Projects.of(this)
-        deleteUnfinishedExport()
+        cleanUp()
         val list = ListView(this).apply {
             adapter = rows
             divider = null
@@ -62,16 +71,24 @@ class ProjectListActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        change {}
+        if (!isFinishing) change {}
     }
 
-    /** Önceki süreç dışa aktarırken kapatıldıysa galeride yarım bir dosya kalmıştır. */
-    private fun deleteUnfinishedExport() {
-        // Bu süreçte bir iş başladıysa o dosya yarım kalmış değil, yazılıyordur.
-        if (Exports.job != null) return
+    override fun onResume() {
+        super.onResume()
+        opening = false
+    }
+
+    /** Önceki süreç dışa aktarırken kapatıldıysa kalan yarım dosyayı ve artık kullanılmayan dosya izinlerini siler. */
+    private fun cleanUp() {
+        // Süren işin dosyası yarım kalmış değil, yazılıyordur; projesi silinmişse bile medyasına erişmesi gerekir.
+        if (Exports.running != null) return
         val gallery = Gallery(applicationContext)
-        val leftover = gallery.unfinished ?: return
-        projects.io.execute { gallery.delete(leftover) }
+        val leftover = gallery.unfinished
+        projects.io.execute {
+            leftover?.let(gallery::delete)
+            projects.releaseUnused()
+        }
     }
 
     /** [work] arka planda biter, sonra liste yenilenir. */
@@ -101,7 +118,11 @@ class ProjectListActivity : Activity() {
         if (entry.project == null) toast(R.string.project_unreadable) else edit(entry.id)
     }
 
-    private fun edit(id: String) = startActivity(EditorActivity.intent(this, id))
+    private fun edit(id: String) {
+        if (opening) return
+        opening = true
+        startActivity(EditorActivity.intent(this, id))
+    }
 
     private fun menu(anchor: View, entry: ProjectStore.Entry) {
         PopupMenu(this, anchor).apply {
@@ -119,7 +140,7 @@ class ProjectListActivity : Activity() {
 
     private fun rename(project: Project): Boolean {
         askValue(getString(R.string.rename), project.name, getString(R.string.name_error), InputType.TYPE_CLASS_TEXT, { it.ifEmpty { null } }) { name ->
-            change { projects.store.save(project.copy(name = name)) }
+            change { projects.store.rename(project.id, name) }
         }
         return true
     }

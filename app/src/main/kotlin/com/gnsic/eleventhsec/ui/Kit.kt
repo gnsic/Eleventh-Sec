@@ -73,7 +73,7 @@ private fun ripple(content: Drawable?, radius: Float): Drawable {
     return RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, mask)
 }
 
-private fun filled(color: Int, radius: Float) = GradientDrawable().apply {
+private fun filled(color: ColorStateList, radius: Float) = GradientDrawable().apply {
     setColor(color)
     cornerRadius = radius
 }
@@ -94,10 +94,10 @@ fun Context.textButton(text: CharSequence, onClick: () -> Unit): TextView = labe
 fun Context.primaryButton(text: CharSequence, onClick: () -> Unit): TextView = textButton(text, onClick).apply {
     val inset = dp(6)
     background = android.graphics.drawable.InsetDrawable(
-        ripple(filled(getColor(R.color.accent), dp(6).toFloat()), dp(6).toFloat()), 0, inset, 0, inset,
+        ripple(filled(states(getColor(R.color.accent), getColor(R.color.raised)), dp(6).toFloat()), dp(6).toFloat()), 0, inset, 0, inset,
     )
     setPadding(dp(14), 0, dp(14), 0)
-    setTextColor(0xFF0B1B33.toInt())
+    setTextColor(states(0xFF0B1B33.toInt(), getColor(R.color.dim)))
 }
 
 fun Context.iconButton(icon: Int, description: Int, onClick: () -> Unit): ImageButton = ImageButton(this).apply {
@@ -110,9 +110,10 @@ fun Context.iconButton(icon: Int, description: Int, onClick: () -> Unit): ImageB
     setOnClickListener { onClick() }
 }
 
-private fun states(color: Int) = ColorStateList(
+/** Kullanılamayan düğmede [disabled]; verilmezse rengin soluğu. */
+private fun states(color: Int, disabled: Int = Color.argb(90, Color.red(color), Color.green(color), Color.blue(color))) = ColorStateList(
     arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-    intArrayOf(Color.argb(90, Color.red(color), Color.green(color), Color.blue(color)), color),
+    intArrayOf(disabled, color),
 )
 
 /** Metin görünümlerini ekran okuyucuya düğme olarak tanıtır. */
@@ -151,7 +152,7 @@ private fun Context.chip(text: CharSequence, onClick: () -> Unit): TextView = te
     }
     val look = android.graphics.drawable.StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_selected), on)
-        addState(intArrayOf(), filled(getColor(R.color.raised), radius))
+        addState(intArrayOf(), filled(ColorStateList.valueOf(getColor(R.color.raised)), radius))
     }
     // Görünen kutu 40 dp, dokunma alanı 48 dp.
     background = android.graphics.drawable.InsetDrawable(ripple(look, radius), dp(3), dp(4), dp(3), dp(4))

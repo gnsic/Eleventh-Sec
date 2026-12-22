@@ -108,13 +108,14 @@ class PreviewEngine(private val context: Context, project: Project, private val 
     /** [surface] null ise çizim bırakılana kadar bekler; bundan sonra yüzey yok edilebilir. */
     fun setSurface(surface: Surface?, width: Int = 0, height: Int = 0) {
         val released = CountDownLatch(1)
-        urgently {
+        val sent = urgently {
             this.surface = surface
             attach(surface, width, height)
             released.countDown()
             refresh()
         }
-        if (surface == null) released.await(2, TimeUnit.SECONDS)
+        // Kapanmış motor yüzeyi çoktan bırakmıştır.
+        if (surface == null && sent) released.await(2, TimeUnit.SECONDS)
     }
 
     /** Düzenlenmiş projeyi alır; oynatma kesilmeden sürer. */
@@ -188,9 +189,10 @@ class PreviewEngine(private val context: Context, project: Project, private val 
         if (position == project.duration) pause()
     }
 
-    private fun urgently(command: () -> Unit) {
+    /** Motor kapandıysa false döner ve [command] çalışmaz. */
+    private fun urgently(command: () -> Unit): Boolean {
         urgent.incrementAndGet()
-        handler.post {
+        return handler.post {
             urgent.decrementAndGet()
             command()
         }

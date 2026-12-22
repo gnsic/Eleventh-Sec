@@ -4,11 +4,13 @@ import com.gnsic.eleventhsec.core.sequence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 class ProjectStoreTest {
     @get:Rule
@@ -47,6 +49,34 @@ class ProjectStoreTest {
     }
 
     @Test
+    fun `bozuk proje acilirken dosya hatasi verir`() {
+        folder.mkdirs()
+        File(folder, "b.json").writeText("{ bozuk")
+        assertThrows(IOException::class.java) { store.load("b") }
+        assertThrows(IOException::class.java) { store.load("yok") }
+        assertThrows(IOException::class.java) { store.rename("b", "Yeni") }
+    }
+
+    /** Düzenleyiciden çıkıp projeyi hemen yeniden açan, sürmekte olan kaydın eski halini görmemeli. */
+    @Test
+    fun `kaydedilirken acilan proje yeni halini verir`() {
+        store.save(sequence(1).copy(id = "a", name = "Eski"))
+        val saving = Thread { store.save(sequence(3_000).copy(id = "a", name = "Yeni")) }
+        saving.start()
+        while (!File(folder, "a.json.tmp").exists() && saving.isAlive) Thread.onSpinWait()
+        assertEquals("Yeni", store.load("a").name)
+        saving.join()
+    }
+
+    @Test
+    fun `yeniden adlandirma yalnizca adi degistirir`() {
+        val project = sequence(2).copy(id = "a", name = "Eski")
+        store.save(project)
+        store.rename("a", "Yeni")
+        assertEquals(project.copy(name = "Yeni"), store.load("a"))
+    }
+
+    @Test
     fun `yarida kalan yazma eski projeyi bozmaz`() {
         store.save(sequence(1).copy(id = "a", name = "Eski"))
         File(folder, "a.json.tmp").writeText("{ \"version\":1, \"proj")
@@ -62,6 +92,16 @@ class ProjectStoreTest {
         assertEquals(original.layers, copy.layers)
         store.delete("a")
         assertEquals("Kopya", store.load(copy.id).name)
+    }
+
+    /** Dosya izinleri buna göre bırakılıyor; bilinmeyen bir projeninkiler "kullanılmıyor" sayılamaz. */
+    @Test
+    fun `okunamayan proje varken kullanilan adresler bilinemez`() {
+        store.save(sequence(1).copy(id = "a"))
+        File(folder, "b.json").writeText("{ bozuk")
+        assertNull(store.usedUris())
+        store.delete("b")
+        assertEquals(1, store.usedUris()!!.size)
     }
 
     @Test

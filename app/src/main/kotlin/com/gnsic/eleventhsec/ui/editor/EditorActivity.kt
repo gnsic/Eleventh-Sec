@@ -68,7 +68,7 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
     private lateinit var export: TextView
 
     private val main = Handler(Looper.getMainLooper())
-    private val back = BackHandler(this) { tools.close(); session.select(Selection.None) }
+    private val back = BackHandler(this) { if (tools.isPanelOpen) tools.close() else session.select(Selection.None) }
     private lateinit var exportDialog: ExportDialog
 
     override lateinit var session: EditSession
@@ -99,8 +99,6 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
         val project = try {
             projects.store.load(intent.getStringExtra(EXTRA_PROJECT).orEmpty())
         } catch (_: IOException) {
-            null
-        } catch (_: RuntimeException) {
             null
         }
         if (project == null) {
@@ -162,6 +160,12 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
         if (!::session.isInitialized) return
         checkMedia()
         exportDialog.resume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Proje listesi bu ekran durmadan önce açılır; son düzenlemeyi görmeli.
+        if (::session.isInitialized) saver.save()
     }
 
     override fun onStop() {
@@ -265,6 +269,7 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
         this.frame = frame
         timeline.moveTo(frame)
         transport.show(frame, project.duration, true)
+        tools.follow()
     }
 
     override fun onPlayingChanged(playing: Boolean) {

@@ -9,6 +9,7 @@ import android.system.OsConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gnsic.eleventhsec.TestMedia
+import com.gnsic.eleventhsec.TestOutput
 import com.gnsic.eleventhsec.core.audio.SourceReader
 import com.gnsic.eleventhsec.core.edit.insertMedia
 import com.gnsic.eleventhsec.core.edit.insertText
@@ -51,7 +52,7 @@ class ExporterTest {
     private val Project.all: List<Clip> get() = layers.flatMap { it.clips }
 
     private fun export(project: Project, name: String, settings: ExportSettings = ExportSettings(), rotate: Boolean? = null): File {
-        val out = File(context.getExternalFilesDir(null), name)
+        val out = TestOutput.file(name)
         out.delete()
         ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
             val result = Exporter(context, project, settings, fd.fileDescriptor, rotate).run {}
@@ -188,7 +189,7 @@ class ExporterTest {
     @Test
     fun cancelStopsQuickly() {
         val p = project("n30.mp4")
-        val out = File(context.getExternalFilesDir(null), "cancel.mp4")
+        val out = TestOutput.file("cancel.mp4")
         ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
             val exporter = Exporter(context, p, ExportSettings(), fd.fileDescriptor)
             try {
@@ -201,7 +202,7 @@ class ExporterTest {
 
     private fun failure(name: String, flags: Int, leastSpace: Long? = null, largestFile: Long? = null): ExportException {
         val p = project("n30.mp4").let { it.trimEnd(it.all[0].id, 10) }
-        val out = File(context.getExternalFilesDir(null), name).also(File::delete)
+        val out = TestOutput.file(name).also(File::delete)
         val fd = Os.open(out.path, OsConstants.O_RDWR or OsConstants.O_CREAT or flags, 384)
         try {
             Exporter(
@@ -236,7 +237,7 @@ class ExporterTest {
     fun missingMediaIsReportedByName() {
         val base = project("n30.mp4")
         val p = base.copy(assets = base.assets.mapValues { it.value.copy(uri = "file:///yok.mp4") })
-        val out = File(context.getExternalFilesDir(null), "missing.mp4")
+        val out = TestOutput.file("missing.mp4")
         ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
             try {
                 Exporter(context, p, ExportSettings(), fd.fileDescriptor).run {}

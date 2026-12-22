@@ -57,6 +57,9 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
     private var panel: Panel? = null
     private var kind: PanelKind? = null
 
+    /** Araçlar gösterilirken kafa seçili klibin içindeydi. */
+    private var inside = false
+
     /** Panel açık; geri tuşu önce onu kapatır. */
     val isPanelOpen: Boolean get() = kind != null
 
@@ -109,6 +112,15 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
             panel.refresh()
         }
     }
+
+    /** Oynarken çağrılır: kafa seçili klibe girince ya da çıkınca bölme ve kırpma araçları güncellenir. */
+    fun follow() {
+        val clip = editor.clip ?: return
+        if (panel == null && clip.isCutAt(editor.frame) != inside) refresh()
+    }
+
+    /** [frame] karesinde bölünebilir mi? */
+    private fun Clip.isCutAt(frame: Int) = frame > start && frame < end
 
     private fun show(content: View) {
         if (body.getChildAt(0) === content) return
@@ -187,7 +199,7 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
     private fun clipTools(clip: Clip, layer: Layer): List<Tool> {
         val session = editor.session
         val at = editor.frame
-        val inside = at > clip.start && at < clip.end
+        inside = clip.isCutAt(at)
         val unlock = Tool(R.string.unlock_layer) { session.edit { p -> p.updateLayer(layer.id) { it.copy(locked = false) } } }
         if (layer.locked) return listOf(addMenu(null), unlock)
         return buildList {

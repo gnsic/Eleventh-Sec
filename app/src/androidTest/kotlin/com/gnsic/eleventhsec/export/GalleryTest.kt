@@ -13,7 +13,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -91,7 +90,6 @@ class GalleryTest {
     @Test
     fun openingTheAppDeletesTheLeftover() {
         val ui = Ui()
-        assumeTrue("bu süreçte dışa aktarma yapılmış", ui.main { Exports.job == null })
         create("Yarım")
         val list = ui.instrumentation.startActivitySync(
             Intent(context, ProjectListActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

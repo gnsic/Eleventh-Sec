@@ -236,6 +236,19 @@ class PreviewEngineTest {
         waitFor("oynatma") { positions.lastOrNull().let { it != null && it > 2 } }
     }
 
+    /** Ekran kapanırken sistem yüzeyi motordan sonra yok edebilir; kapanmış motor ana iş parçacığını bekletmemeli. */
+    @Test
+    fun losingTheSurfaceAfterClosingDoesNotBlock() {
+        val engine = open(project())
+        this.engine = null
+        main { engine.close() }
+        waitFor("çizimin durması") { Thread.getAllStackTraces().keys.none { it.name == "preview" } }
+        val started = SystemClock.uptimeMillis()
+        main { engine.setSurface(null) }
+        val took = SystemClock.uptimeMillis() - started
+        assertTrue("$took ms bekledi", took < 1_000)
+    }
+
     @Test
     fun surfaceCanDisappearAndReturn() {
         val engine = open(project())
