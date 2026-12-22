@@ -1,0 +1,215 @@
+package com.gnsic.eleventhsec.export
+
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.gnsic.eleventhsec.TestMedia
+import com.gnsic.eleventhsec.core.audio.SourceReader
+import com.gnsic.eleventhsec.core.edit.insertMedia
+import com.gnsic.eleventhsec.core.edit.insertText
+import com.gnsic.eleventhsec.core.edit.rippleDelete
+import com.gnsic.eleventhsec.core.edit.setProperty
+import com.gnsic.eleventhsec.core.edit.setSpeed
+import com.gnsic.eleventhsec.core.edit.setTransition
+import com.gnsic.eleventhsec.core.edit.split
+import com.gnsic.eleventhsec.core.edit.trimEnd
+import com.gnsic.eleventhsec.core.model.Clip
+import com.gnsic.eleventhsec.core.model.Project
+import com.gnsic.eleventhsec.core.model.Property
+import com.gnsic.eleventhsec.core.model.TextContent
+import com.gnsic.eleventhsec.core.model.TransitionType
+import com.gnsic.eleventhsec.core.time.FrameRate
+import com.gnsic.eleventhsec.gl.Compositor
+import com.gnsic.eleventhsec.gl.Offscreen
+import com.gnsic.eleventhsec.media.AudioFeed
+import com.gnsic.eleventhsec.media.MediaProbe
+import com.gnsic.eleventhsec.media.VideoFrames
+import com.gnsic.eleventhsec.media.frameNumber
+import com.gnsic.eleventhsec.core.plan.ClipPlan
+import com.gnsic.eleventhsec.core.plan.FramePlanner
+import java.io.File
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ExporterTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun project(vararg names: String, rate: FrameRate = FrameRate.FPS_30, width: Int = 320, height: Int = 180): Project =
+        Project("p", "Test", width, height, rate)
+            .insertMedia(names.map { MediaProbe.probe(context, TestMedia.uri(it))!! }, 0, null)!!.project
+
+    private val Project.all: List<Clip> get() = layers.flatMap { it.clips }
+
+    private fun export(project: Project, name: String, settings: ExportSettings = ExportSettings(), rotate: Boolean? = null): File {
+        val out = File(context.getExternalFilesDir(null), name)
+        out.delete()
+        ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
+            val result = Exporter(context, project, settings, fd.fileDescriptor, rotate).run {}
+            assertEquals("atlanan kare", 0, result.missingFrames)
+        }
+        return out
+    }
+
+    /** Video karelerinin zamanları, dosyanın kendi birimiyle (1/90000 sn). */
+    private fun ticks(file: File): List<Long> {
+        val extractor = MediaExtractor().apply { setDataSource(file.path) }
+        val track = (0 until extractor.trackCount).first {
+            extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("video/")
+        }
+        extractor.selectTrack(track)
+        val out = ArrayList<Long>()
+        while (extractor.sampleTime >= 0) {
+            out += (extractor.sampleTime * 90_000 + 500_000) / 1_000_000
+            extractor.advance()
+        }
+        extractor.release()
+        return out.sorted()
+    }
+
+    /** Dışa aktarılan dosyanın her karesindeki numara; [row] okunacak satırdır. */
+    private fun numbers(file: File, rate: FrameRate, count: Int, vararg rows: Int = intArrayOf(60)): List<List<Int>> {
+        val asset = MediaProbe.probe(context, Uri.fromFile(file))!!
+        val back = Project("b", "Geri", asset.width, asset.height, rate).insertMedia(listOf(asset), 0, null)!!.project
+        assertEquals("dosya süresi", count, back.duration)
+        Offscreen(asset.width, asset.height).use { screen ->
+            val compositor = Compositor(context)
+            val frames = VideoFrames(context, compositor, realtime = false, cacheBytes = 0) {}
+            val out = (0 until count).map { frame ->
+                val plan = FramePlanner.plan(back, frame)
+                val shot = frames.request(back, plan, 1f)
+                assertTrue(frames.await(shot, 20_000))
+                compositor.draw(plan, back.width, back.height, screen.target.framebuffer, screen.width, screen.height) { clip: ClipPlan ->
+                    frames.image(shot, clip)
+                }
+                screen.read()
+                rows.map { screen.frameNumber(it) }
+            }
+            frames.close()
+            compositor.close()
+            return out
+        }
+    }
+
+    @Test
+    fun everyExportedFrameIsTheEditedFrame() {
+        // n30: 0..39 → atlayan kesme → 100..129 → geçiş → n60 iki kat hızlı; altta yazı.
+        val base = project("n30.mp4", "n60.mp4")
+        var p = base.split(base.all[0].id, 40)!!.project
+        p = p.split(p.all[1].id, 100)!!.project
+        p = p.rippleDelete(p.all[1].id)
+        p = p.split(p.all[1].id, 70)!!.project
+        p = p.rippleDelete(p.all[2].id)
+        p = p.setSpeed(p.all[2].id, 200)
+        p = p.trimEnd(p.all[2].id, 100)
+        p = p.setTransition(p.all[2].id, TransitionType.WIPE_DOWN, 10)
+        val text = p.insertText(TextContent("KARE"), 0, null)
+        p = text.project.setProperty(text.id, Property.Y, 70f, 0)
+        assertEquals(100, p.duration)
+
+        val file = export(p, "edited.mp4")
+        assertEquals((0 until 100).map { it * 3000L }, ticks(file))
+
+        val shown = numbers(file, FrameRate.FPS_30, 100, 4, 120)
+        for (frame in 0 until 100) {
+            val first = if (frame < 40) frame else frame + 60
+            // 60 fps kaynak 2 kat hızda: proje karesi başına dört kaynak karesi.
+            val second = (frame - 70).coerceAtLeast(0) * 4
+            val expected = when {
+                frame < 65 -> listOf(first, first)
+                frame >= 75 -> listOf(second, second)
+                // Yukarıdan aşağı silme: üstte yeni, altta eski klip.
+                frame == 70 -> listOf(second, first)
+                else -> continue
+            }
+            assertEquals("kare $frame", expected, shown[frame])
+        }
+    }
+
+    @Test
+    fun audioStaysAlignedWithTheFrames() {
+        // Baştan 10 kare atılınca 1. saniyedeki ses 20. karede başlamalı.
+        val base = project("n30.mp4")
+        var p = base.split(base.all[0].id, 10)!!.project
+        p = p.rippleDelete(p.all[0].id)
+        p = p.trimEnd(p.all[0].id, 60)
+        val file = export(p, "sound.mp4")
+        SourceReader(AudioFeed.open(context, Uri.fromFile(file))!!).use { reader ->
+            val out = FloatArray(96_000 * 2)
+            reader.read(0, out, 96_000)
+            val onsets = (1 until 96_000).filter { i ->
+                abs(out[i * 2]) > 0.1f && (maxOf(0, i - 2_000) until i).all { abs(out[it * 2]) <= 0.1f }
+            }
+            assertEquals("iki bip: $onsets", 2, onsets.size)
+            assertEquals(20 * 1600.0, onsets[0].toDouble(), 96.0)
+            assertEquals(50 * 1600.0, onsets[1].toDouble(), 96.0)
+        }
+    }
+
+    @Test
+    fun allFrameRatesHaveConstantSpacing() {
+        for (rate in FrameRate.entries) {
+            val p = project("n30.mp4", rate = rate).let { it.trimEnd(it.all[0].id, 40) }
+            val file = export(p, "rate${rate.fps}.mp4")
+            assertEquals("$rate", (0 until 40).map { it * 90_000L / rate.fps }, ticks(file))
+        }
+    }
+
+    @Test
+    fun portraitCanBeStoredRotated() {
+        // Dikey boyutu desteklemeyen kodlayıcılar için: yatay kaydedilir, dosya "döndür" işareti taşır.
+        val p = project("n30.mp4", width = 180, height = 320).let { it.trimEnd(it.all[0].id, 5) }
+            .let { it.setProperty(it.all[0].id, Property.SCALE, 320f / 101.25f, 0) }
+        for (rotate in listOf(false, true)) {
+            val file = export(p, "portrait$rotate.mp4", rotate = rotate)
+            val asset = MediaProbe.probe(context, Uri.fromFile(file))!!
+            assertEquals(180 to 320, asset.width to asset.height)
+            assertEquals(if (rotate) 90 else 0, asset.rotation)
+        }
+    }
+
+    @Test
+    fun hevcExportWorksWhenSupported() {
+        if (!ExportSettings.isSupported(ExportCodec.HEVC, 320, 180)) return
+        val p = project("n30.mp4").let { it.trimEnd(it.all[0].id, 12) }
+        val file = export(p, "hevc.mp4", ExportSettings(codec = ExportCodec.HEVC))
+        assertEquals((0 until 12).map { listOf(it) }, numbers(file, FrameRate.FPS_30, 12))
+    }
+
+    @Test
+    fun cancelStopsQuickly() {
+        val p = project("n30.mp4")
+        val out = File(context.getExternalFilesDir(null), "cancel.mp4")
+        ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
+            val exporter = Exporter(context, p, ExportSettings(), fd.fileDescriptor)
+            try {
+                exporter.run { if (it > 0.05f) exporter.cancel() }
+                fail("iptal edilmedi")
+            } catch (_: ExportCancelled) {
+            }
+        }
+    }
+
+    @Test
+    fun missingMediaIsReportedByName() {
+        val base = project("n30.mp4")
+        val p = base.copy(assets = base.assets.mapValues { it.value.copy(uri = "file:///yok.mp4") })
+        val out = File(context.getExternalFilesDir(null), "missing.mp4")
+        ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
+            try {
+                Exporter(context, p, ExportSettings(), fd.fileDescriptor).run {}
+                fail("eksik medyayla dışa aktarıldı")
+            } catch (e: ExportException) {
+                assertEquals(ExportFailure.MEDIA_UNAVAILABLE, e.reason)
+                assertEquals("n30.mp4", e.detail)
+            }
+        }
+    }
+}

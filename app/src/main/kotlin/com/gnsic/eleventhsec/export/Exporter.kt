@@ -1,0 +1,311 @@
+package com.gnsic.eleventhsec.export
+
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.net.Uri
+import android.opengl.EGLSurface
+import com.gnsic.eleventhsec.core.audio.Mixer
+import com.gnsic.eleventhsec.core.audio.SourceReader
+import com.gnsic.eleventhsec.core.model.Asset
+import com.gnsic.eleventhsec.core.model.AssetKind
+import com.gnsic.eleventhsec.core.model.Project
+import com.gnsic.eleventhsec.core.plan.AudioPlanner
+import com.gnsic.eleventhsec.core.plan.AudioRun
+import com.gnsic.eleventhsec.core.time.SAMPLE_RATE
+import com.gnsic.eleventhsec.gl.EglCore
+import com.gnsic.eleventhsec.gl.RenderTarget
+import com.gnsic.eleventhsec.media.AudioFeed
+import com.gnsic.eleventhsec.media.MediaProbe
+import com.gnsic.eleventhsec.render.FrameRenderer
+import java.io.FileDescriptor
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import kotlin.math.roundToInt
+
+enum class ExportFailure { EMPTY_PROJECT, NO_ENCODER, MEDIA_UNAVAILABLE, OTHER }
+
+class ExportException(val reason: ExportFailure, val detail: String = "", cause: Throwable? = null) :
+    Exception("$reason $detail", cause)
+
+class ExportCancelled : Exception()
+
+/** [missingFrames]: kodlayıcının dosyaya yazmadığı kare sayısı; normalde 0. */
+class ExportResult(val frames: Int, val missingFrames: Int)
+
+/**
+ * Projeyi MP4 dosyasına yazar. Kareler [FrameRenderer] ile önizlemedekiyle aynı yoldan çizilir; her
+ * karenin zamanı kare numarasından hesaplanır. Tek kullanımlıktır, [run] arka planda çağrılmalıdır.
+ */
+class Exporter(
+    private val context: Context,
+    private val project: Project,
+    private val settings: ExportSettings,
+    private val output: FileDescriptor,
+    /** Test için: kareyi yan yatırarak kaydetmeyi zorlar ya da engeller. */
+    private val rotate: Boolean? = null,
+) {
+    private val rate = project.frameRate
+    private val frames = project.duration
+    private val failure = AtomicReference<Throwable>()
+
+    @Volatile
+    private var cancelled = false
+
+    /** Kodlanan son video karesi; ses bunun en çok bir saniye önünden gider. */
+    @Volatile
+    private var rendered = 0
+
+    private lateinit var muxer: TrackMuxer
+
+    private val stopped get() = cancelled || failure.get() != null
+
+    fun cancel() {
+        cancelled = true
+    }
+
+    /** Bitene kadar bekler. [onProgress] 0..1 arası ilerlemeyi bu iş parçacığında bildirir. */
+    fun run(onProgress: (Float) -> Unit): ExportResult {
+        if (frames == 0) throw ExportException(ExportFailure.EMPTY_PROJECT)
+        project.assets.values.firstOrNull { !isReadable(it) }?.let { throw unavailable(it) }
+        val choice = VideoEncoderChoice.find(settings.codec, project.width, project.height, rotate)
+            ?: throw ExportException(ExportFailure.NO_ENCODER, "${project.width}×${project.height}")
+        val runs = AudioPlanner.plan(project)
+        muxer = TrackMuxer(output, if (runs.isEmpty()) 1 else 2, if (choice.rotated) 90 else 0) { stopped }
+        try {
+            val audio = if (runs.isEmpty()) null else worker("export-audio") { encodeAudio(runs) }
+            var written = 0
+            try {
+                written = encodeVideo(choice, onProgress)
+            } catch (e: Throwable) {
+                failure.compareAndSet(null, e)
+            }
+            audio?.join()
+            if (cancelled) throw ExportCancelled()
+            failure.get()?.let { throw it as? ExportException ?: ExportException(ExportFailure.OTHER, it.message.orEmpty(), it) }
+            muxer.finish()
+            return ExportResult(frames, frames - written)
+        } catch (e: IllegalStateException) {
+            throw ExportException(ExportFailure.OTHER, e.message.orEmpty(), e)
+        } finally {
+            muxer.release()
+        }
+    }
+
+    private fun isReadable(asset: Asset): Boolean = MediaProbe.probe(context, Uri.parse(asset.uri)) != null
+
+    private fun unavailable(asset: Asset) = ExportException(ExportFailure.MEDIA_UNAVAILABLE, asset.name)
+
+    private fun worker(name: String, work: () -> Unit) = thread(name = name) {
+        try {
+            work()
+        } catch (e: Throwable) {
+            failure.compareAndSet(null, e)
+        }
+    }
+
+    // --- görüntü ------------------------------------------------------------
+
+    private fun encodeVideo(choice: VideoEncoderChoice, onProgress: (Float) -> Unit): Int {
+        val width = project.width
+        val height = project.height
+        val format = choice.format(width, height, rate, settings.quality.bitrate(width, height, rate, settings.codec))
+        val codec = MediaCodec.createByCodecName(choice.name)
+        var written = 0
+        try {
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val input = codec.createInputSurface()
+            codec.start()
+            val drain = worker("export-video-drain") { written = drain(codec) }
+            try {
+                EglCore(recordable = true).use { egl ->
+                    val window = egl.window(input)
+                    egl.makeCurrent(window)
+                    render(egl, window, choice.rotated, onProgress)
+                    egl.destroy(window)
+                }
+                if (!stopped) codec.signalEndOfInputStream()
+            } catch (e: Throwable) {
+                failure.compareAndSet(null, e)
+            }
+            drain.join()
+            input.release()
+        } finally {
+            codec.release()
+        }
+        return written
+    }
+
+    private fun render(egl: EglCore, window: EGLSurface, rotated: Boolean, onProgress: (Float) -> Unit) {
+        val width = project.width
+        val height = project.height
+        FrameRenderer(context, width, height, realtime = false).use { renderer ->
+            val upright = if (rotated) RenderTarget(width, height) else null
+            for (frame in 0 until frames) {
+                renderer.videos.anticipate(project, frame, rate.fps)
+                val prepared = renderer.prepare(project, frame, 1f)
+                await(renderer, prepared)
+                if (stopped) return
+                renderer.draw(prepared, upright?.framebuffer ?: 0, width, height)
+                if (upright != null) renderer.compositor.copyTurned(upright, 0)
+                egl.setPresentationTime(window, rate.frameToNs(frame))
+                if (!egl.swap(window)) throw ExportException(ExportFailure.OTHER, "eglSwapBuffers")
+                rendered = frame + 1
+                onProgress((frame + 1f) / frames)
+            }
+            upright?.close()
+        }
+    }
+
+    /** Dışa aktarma kare atlamaz: her video karesi gelene kadar beklenir, gelmiyorsa işlem başarısız olur. */
+    private fun await(renderer: FrameRenderer, prepared: FrameRenderer.Prepared) {
+        val deadline = System.nanoTime() + FRAME_TIMEOUT_NS
+        while (!renderer.await(prepared, 200)) {
+            if (stopped) return
+            if (System.nanoTime() > deadline) throw ExportException(ExportFailure.OTHER, "kare ${prepared.frame}")
+        }
+        renderer.videos.broken.firstOrNull()?.let { throw unavailable(project.assets.getValue(it)) }
+    }
+
+    /** Kodlayıcının çıktısını dosyaya taşır; yazılan kare sayısını döndürür. */
+    private fun drain(codec: MediaCodec): Int {
+        val info = MediaCodec.BufferInfo()
+        var track = -1
+        var written = 0
+        while (!stopped) {
+            val index = codec.dequeueOutputBuffer(info, 10_000)
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) track = muxer.addTrack(codec.outputFormat)
+            if (index < 0) continue
+            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
+                muxer.write(track, codec.getOutputBuffer(index)!!, info)
+                written++
+            }
+            codec.releaseOutputBuffer(index, false)
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+        }
+        return written
+    }
+
+    // --- ses ----------------------------------------------------------------
+
+    private fun encodeAudio(runs: List<AudioRun>) {
+        val codec = createAudioEncoder()
+        val mixer = Mixer(rate) { id ->
+            project.assets[id]?.let { AudioFeed.open(context, Uri.parse(it.uri)) }?.let(::SourceReader)
+        }
+        try {
+            mixer.setRuns(runs)
+            // Kodlayıcı sesi ENCODER_DELAY örnek geciktirir ve bunu dosyaya yazmaz. İlk paketler atılıp
+            // zamanlar paket sırasından hesaplanır; ses kareyle hizalı kalır, sonu da kesilmez.
+            val packets = (rate.frameToSample(frames) + PACKET - 1) / PACKET
+            val end = packets * PACKET + ENCODER_DELAY
+            val skipped = ENCODER_DELAY / PACKET
+            val info = MediaCodec.BufferInfo()
+            val samples = FloatArray(PACKET * 2)
+            var position = 0L
+            var packet = 0L
+            var track = -1
+            while (packet < packets + skipped && !stopped) {
+                val ahead = position > rate.frameToSample(rendered) + SAMPLE_RATE
+                val input = if (position < end && !ahead) codec.dequeueInputBuffer(0) else -1
+                if (input >= 0) {
+                    mixer.mix(position, samples, PACKET)
+                    codec.getInputBuffer(input)!!.putPcm(samples)
+                    val time = position * 1_000_000 / SAMPLE_RATE
+                    position += PACKET
+                    codec.queueInputBuffer(input, 0, PACKET * 4, time, if (position >= end) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                }
+                val index = codec.dequeueOutputBuffer(info, if (input >= 0) 0 else 5_000)
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) track = muxer.addTrack(codec.outputFormat)
+                if (index < 0) continue
+                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
+                    if (packet >= skipped) {
+                        info.presentationTimeUs = (packet - skipped) * PACKET * 1_000_000 / SAMPLE_RATE
+                        muxer.write(track, codec.getOutputBuffer(index)!!, info)
+                    }
+                    packet++
+                }
+                codec.releaseOutputBuffer(index, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+            }
+        } finally {
+            mixer.close()
+            codec.release()
+        }
+    }
+
+    private fun createAudioEncoder(): MediaCodec {
+        val mime = MediaFormat.MIMETYPE_AUDIO_AAC
+        val format = MediaFormat.createAudioFormat(mime, SAMPLE_RATE, 2)
+        format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE)
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, PACKET * 4)
+        // Yazılım AAC kodlayıcısı bütün telefonlarda aynı davranır; ses için donanımın kazancı yok.
+        val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { info ->
+            info.isEncoder && info.isSoftwareOnly && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+        }?.name
+        val codec = if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createEncoderByType(mime)
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        return codec
+    }
+
+    private fun ByteBuffer.putPcm(samples: FloatArray) {
+        clear()
+        for (sample in samples) putShort((sample * 32767f).roundToInt().toShort())
+    }
+
+    private companion object {
+        /** Bir AAC paketindeki örnek sayısı. */
+        const val PACKET = 1024
+
+        /** Android'in yazılım AAC-LC kodlayıcısının gecikmesi; API 29 ve 35'te uçtan uca testle ölçülür. */
+        const val ENCODER_DELAY = 2048
+        const val AUDIO_BITRATE = 192_000
+        const val FRAME_TIMEOUT_NS = 20_000_000_000L
+    }
+}
+
+/** Bütün izler eklenene kadar yazmayı bekleten, iki iş parçacığından kullanılabilen MP4 yazıcısı. */
+private class TrackMuxer(
+    output: FileDescriptor,
+    private val tracks: Int,
+    orientation: Int,
+    private val stopped: () -> Boolean,
+) {
+    private val muxer = MediaMuxer(output, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+    private val lock = Object()
+    private var added = 0
+
+    init {
+        muxer.setOrientationHint(orientation)
+    }
+
+    fun addTrack(format: MediaFormat): Int = synchronized(lock) {
+        val track = muxer.addTrack(format)
+        if (++added == tracks) {
+            muxer.start()
+            lock.notifyAll()
+        }
+        while (added < tracks && !stopped()) lock.wait(50)
+        track
+    }
+
+    fun write(track: Int, data: ByteBuffer, info: MediaCodec.BufferInfo) = synchronized(lock) {
+        if (!stopped()) muxer.writeSampleData(track, data, info)
+    }
+
+    fun finish() = muxer.stop()
+
+    fun release() {
+        try {
+            muxer.release()
+        } catch (_: IllegalStateException) {
+            // Yarım kalan dosya zaten silinecek; yazıcı onu kapatamadığını bildiriyor.
+        }
+    }
+}

@@ -105,6 +105,15 @@ class Compositor(private val context: Context) : AutoCloseable {
         draw(listOf(whole), target.width, target.height, target.framebuffer, target.width, target.height) { fitted }
     }
 
+    /** [source] yüzeyini saat yönünün tersine çeyrek döndürüp en/boyu değişmiş [framebuffer] yüzeyine çizer. */
+    fun copyTurned(source: RenderTarget, framebuffer: Int) {
+        val turned = ClipPlan(0, COPY, 0, 0f, 0f, 1f, -90f, 1f)
+        val picture = GlImage(
+            source.texture, false, source.width.toFloat(), source.height.toFloat(), source.width.toFloat(), Gl.IDENTITY,
+        )
+        draw(listOf(turned), source.height, source.width, framebuffer, source.height, source.width) { picture }
+    }
+
     private fun begin(framebuffer: Int, alpha: Float) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, framebuffer)
         GLES30.glClearColor(0f, 0f, 0f, alpha)
