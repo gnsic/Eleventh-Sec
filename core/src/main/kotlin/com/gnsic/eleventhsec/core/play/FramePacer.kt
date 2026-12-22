@@ -17,7 +17,7 @@ class FramePacer(rate: FrameRate, start: Int, private val nextSync: (Int) -> Int
     /** Ses [clock] karesindeyken hazırlanacak kare. */
     fun next(clock: Int): Int {
         val behind = clock - shown
-        return if (behind <= maxDrift) shown + 1 + behind / 3 else nextSync(clock + 2) ?: (clock + blindJump)
+        return if (behind <= maxDrift) shown + 1 + (behind + 1) / 3 else nextSync(clock + 2) ?: (clock + blindJump)
     }
 
     fun shown(frame: Int) {

@@ -1,7 +1,9 @@
 package com.gnsic.eleventhsec.core.edit
 
+import com.gnsic.eleventhsec.core.assertValid
 import com.gnsic.eleventhsec.core.clips
 import com.gnsic.eleventhsec.core.emptyProject
+import com.gnsic.eleventhsec.core.image
 import com.gnsic.eleventhsec.core.model.LayerKind
 import com.gnsic.eleventhsec.core.model.Property
 import com.gnsic.eleventhsec.core.model.TextContent
@@ -136,5 +138,34 @@ class EditSessionTest {
         assertEquals(300, p.previousCut(599))
         assertEquals(0, p.previousCut(100))
         assertEquals(0, p.previousCut(0))
+    }
+}
+
+class RelinkTest {
+    private val base = sequence(1)
+    private val asset = base.assets.values.single()
+
+    @Test
+    fun `yeniden baglanan dosya klipleri korur`() {
+        val moved = video("yeni.mp4", 12.0)
+        val p = base.relink(asset.id, moved)!!
+        assertEquals("content://yeni.mp4", p.assets.getValue(asset.id).uri)
+        assertEquals(asset.id, p.assets.getValue(asset.id).id)
+        assertEquals(base.layers, p.layers)
+    }
+
+    @Test
+    fun `kisa dosyada klip kaynagin sonunda biter`() {
+        val p = base.relink(asset.id, video("kisa.mp4", 4.0))!!
+        p.assertValid()
+        assertEquals(120, p.clips.single().duration)
+    }
+
+    @Test
+    fun `turu farkli ya da klibin basina yetmeyen dosya baglanmaz`() {
+        assertEquals(null, base.relink(asset.id, image()))
+        val late = base.trimStart(base.clips.single().id, 200)
+        assertEquals(null, late.relink(asset.id, video("kisa.mp4", 4.0)))
+        assertEquals(null, base.relink(999, video()))
     }
 }

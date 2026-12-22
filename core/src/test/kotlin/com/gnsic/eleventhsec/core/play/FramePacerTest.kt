@@ -85,11 +85,16 @@ class FramePacerTest {
     fun `tek seferlik takilmadan sonra atlayarak toparlar`() {
         // 60 fps görüntüyü 60 Hz ekran ancak kare atlayarak yakalayabilir.
         val pacer = FramePacer(FrameRate.FPS_60, 100) { null }
+        var shown = 100
         var clock = 106
-        while (pacer.next(clock) <= clock) {
-            pacer.shown(pacer.next(clock))
+        repeat(12) {
+            val next = pacer.next(clock)
             clock++
+            if (next <= clock) {
+                shown = next
+                pacer.shown(next)
+            }
         }
-        assertTrue("$clock", clock <= 116)
+        assertTrue("ses $clock, görüntü $shown", clock - shown <= 1)
     }
 }

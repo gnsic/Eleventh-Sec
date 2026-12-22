@@ -19,6 +19,7 @@ import com.gnsic.eleventhsec.core.model.Property
 import com.gnsic.eleventhsec.core.model.TextContent
 import com.gnsic.eleventhsec.core.model.Transition
 import com.gnsic.eleventhsec.core.model.TransitionType
+import com.gnsic.eleventhsec.core.model.UNITS_PER_FRAME
 import com.gnsic.eleventhsec.core.model.VideoContent
 import com.gnsic.eleventhsec.core.model.assetId
 import com.gnsic.eleventhsec.core.model.frames
@@ -371,6 +372,23 @@ fun Project.detachAudio(clipId: Long): Created? {
 fun Project.setText(clipId: Long, content: TextContent): Project {
     val clip = editable(clipId) ?: return this
     return if (clip.content !is TextContent || clip.content == content) this else replace(clipId, clip.copy(content = content))
+}
+
+/**
+ * Yerinden kaldırılmış [assetId] dosyasının yerine [file] dosyasını koyar. Yeni dosya kısaysa klipler
+ * onun sonunda biter. Tür farklıysa ya da bir klibin başladığı yer yeni dosyada yoksa null.
+ */
+fun Project.relink(assetId: Long, file: Asset): Project? {
+    val old = assets[assetId]?.takeIf { it.kind == file.kind } ?: return null
+    val linked = copy(assets = assets + (assetId to file.copy(id = old.id)))
+    val end = file.frames(frameRate).toLong() * UNITS_PER_FRAME
+    val users = layers.flatMap { it.clips }.filter { it.assetId == assetId && it.content.timed }
+    if (users.any { it.sourceIn >= end }) return null
+    return linked.copy(
+        layers = layers.map { layer ->
+            layer.copy(clips = layer.clips.map { if (it in users) it.copy(duration = minOf(it.duration, linked.maxDuration(it))) else it })
+        },
+    ).normalized()
 }
 
 // --- ortak yardımcılar ------------------------------------------------------
