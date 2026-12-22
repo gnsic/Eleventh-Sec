@@ -103,6 +103,21 @@ class FramePlannerTest {
     }
 
     @Test
+    fun `gecis yuzunden uygulanmayan solma bolununce ortaya cikmaz`() {
+        val base = sequence(3, seconds = 2.0)
+        val (_, b, c) = base.layers.single().clips
+        val p = base.setFade(b.id, 40, 40)
+            .setTransition(b.id, TransitionType.CROSSFADE, 4)
+            .setTransition(c.id, TransitionType.CROSSFADE, 4)
+        for (at in listOf(b.start + 12, b.start + 30, b.end - 12)) {
+            val (after, right) = p.split(b.id, at)!!
+            for (frame in 0 until p.duration) {
+                assertEquals("bölme=$at kare=$frame", FramePlanner.plan(p, frame), FramePlanner.plan(after, frame).map { it.renamed(right, b.id) })
+            }
+        }
+    }
+
+    @Test
     fun `kesmek hicbir kareyi degistirmez`() {
         // Rastgele projelerde rastgele bir klip bölünür; çizim planı kare kare aynı kalmalı.
         var checked = 0
