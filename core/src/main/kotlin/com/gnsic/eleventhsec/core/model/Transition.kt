@@ -54,4 +54,8 @@ enum class TransitionType(val group: TransitionGroup) {
 data class Transition(val type: TransitionType, val duration: Int) {
     val framesBefore: Int get() = duration / 2
     val framesAfter: Int get() = duration - duration / 2
+
+    /** Geçişte sağdaki klibin sesi açılır, soldakininki kısılır; ikisi de kesmeyi aşıp klibin dışına taşar. */
+    val soundIn: Fade get() = Fade(duration, hidden = framesBefore, equalPower = true)
+    val soundOut: Fade get() = Fade(duration, hidden = framesAfter, equalPower = true)
 }
