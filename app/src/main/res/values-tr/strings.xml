@@ -148,6 +148,7 @@
     <string name="export_error_encoder">Bu cihaz %1$s boyutunda video kodlayamıyor.</string>
     <string name="export_error_media">%1$s okunamıyor. Medyayı bul ya da klibi sil.</string>
     <string name="export_error_space">Yeterli boş yer yok.</string>
+    <string name="export_error_large">Android 10, 4 GB’tan büyük video yazamıyor. Kaliteyi düşür ya da H.265 seç.</string>
     <string name="export_error_time">Android, arka planda çok uzun sürdüğü için durdurdu. Uygulamayı açık tutup yeniden dene.</string>
     <string name="export_error_other">Beklenmeyen hata: %1$s</string>
     <string name="export_channel">Dışa aktarma</string>

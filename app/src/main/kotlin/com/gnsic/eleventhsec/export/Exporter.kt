@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.opengl.EGLSurface
+import android.os.Build
 import android.system.Os
 import com.gnsic.eleventhsec.core.audio.Mixer
 import com.gnsic.eleventhsec.core.audio.SourceReader
@@ -29,7 +30,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
-enum class ExportFailure { EMPTY_PROJECT, NO_ENCODER, MEDIA_UNAVAILABLE, NO_SPACE, TIME_LIMIT, OTHER }
+enum class ExportFailure { EMPTY_PROJECT, NO_ENCODER, MEDIA_UNAVAILABLE, NO_SPACE, TOO_LARGE, TIME_LIMIT, OTHER }
 
 class ExportException(val reason: ExportFailure, val detail: String = "", cause: Throwable? = null) :
     Exception("$reason $detail", cause)
@@ -52,6 +53,7 @@ class Exporter(
     private val rotate: Boolean? = null,
     /** Diskte bundan az yer kalınca durulur, bayt. */
     private val leastSpace: Long = LEAST_SPACE,
+    private val largestFile: Long = LARGEST_FILE,
 ) {
     private val rate = project.frameRate
     private val frames = project.duration
@@ -77,15 +79,25 @@ class Exporter(
         if (cancelled) throw ExportCancelled()
         if (frames == 0) throw ExportException(ExportFailure.EMPTY_PROJECT)
         project.assets.values.firstOrNull { !isReadable(it) }?.let { throw unavailable(it) }
-        val choice = VideoEncoderChoice.find(settings.codec, project.width, project.height, rotate)
-            ?: throw ExportException(ExportFailure.NO_ENCODER, "${project.width}×${project.height}")
+        return openEncoder().use { export(it, onProgress) }
+    }
+
+    private fun openEncoder(): VideoEncoder {
+        val width = project.width
+        val height = project.height
+        val bitrate = settings.quality.bitrate(width, height, rate, settings.codec)
+        return VideoEncoder.open(EncoderPlan.all(settings.codec, width, height, rate, bitrate, rotate))
+            ?: throw ExportException(ExportFailure.NO_ENCODER, "$width×$height")
+    }
+
+    private fun export(encoder: VideoEncoder, onProgress: (Float) -> Unit): ExportResult {
         val runs = AudioPlanner.plan(project)
-        muxer = TrackMuxer(output, if (runs.isEmpty()) 1 else 2, if (choice.rotated) 90 else 0) { stopped }
+        muxer = TrackMuxer(output, if (runs.isEmpty()) 1 else 2, if (encoder.rotated) 90 else 0, largestFile) { stopped }
         try {
             val audio = if (runs.isEmpty()) null else worker("export-audio") { encodeAudio(runs) }
             var written = 0
             try {
-                written = encodeVideo(choice, onProgress)
+                written = encodeVideo(encoder, onProgress)
             } catch (e: Throwable) {
                 failure.compareAndSet(null, e)
             }
@@ -127,33 +139,21 @@ class Exporter(
 
     // --- görüntü ------------------------------------------------------------
 
-    private fun encodeVideo(choice: VideoEncoderChoice, onProgress: (Float) -> Unit): Int {
-        val width = project.width
-        val height = project.height
-        val format = choice.format(width, height, rate, settings.quality.bitrate(width, height, rate, settings.codec))
-        val codec = MediaCodec.createByCodecName(choice.name)
+    private fun encodeVideo(encoder: VideoEncoder, onProgress: (Float) -> Unit): Int {
         var written = 0
+        val drain = worker("export-video-drain") { written = drain(encoder.codec) }
         try {
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val input = codec.createInputSurface()
-            codec.start()
-            val drain = worker("export-video-drain") { written = drain(codec) }
-            try {
-                EglCore(recordable = true).use { egl ->
-                    val window = egl.window(input)
-                    egl.makeCurrent(window)
-                    render(egl, window, choice.rotated, onProgress)
-                    egl.destroy(window)
-                }
-                if (!stopped) codec.signalEndOfInputStream()
-            } catch (e: Throwable) {
-                failure.compareAndSet(null, e)
+            EglCore(recordable = true).use { egl ->
+                val window = egl.window(encoder.input)
+                egl.makeCurrent(window)
+                render(egl, window, encoder.rotated, onProgress)
+                egl.destroy(window)
             }
-            drain.join()
-            input.release()
-        } finally {
-            codec.release()
+            if (!stopped) encoder.codec.signalEndOfInputStream()
+        } catch (e: Throwable) {
+            failure.compareAndSet(null, e)
         }
+        drain.join()
         return written
     }
 
@@ -280,6 +280,9 @@ class Exporter(
     companion object {
         const val LEAST_SPACE = 32L shl 20
 
+        /** Android 10'un yazıcısı 4 GB'a yaklaşınca durur ve dosya açılmaz; sonraki sürümlerde sınır yok. Bayt. */
+        val LARGEST_FILE = if (Build.VERSION.SDK_INT < 30) 4_000_000_000L else Long.MAX_VALUE
+
         /** Bir AAC paketindeki örnek sayısı. */
         private const val PACKET = 1024
 
@@ -294,11 +297,13 @@ private class TrackMuxer(
     output: FileDescriptor,
     private val tracks: Int,
     orientation: Int,
+    private val largestFile: Long,
     private val stopped: () -> Boolean,
 ) {
     private val muxer = MediaMuxer(output, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     private val lock = Object()
     private var added = 0
+    private var written = 0L
 
     init {
         muxer.setOrientationHint(orientation)
@@ -314,8 +319,11 @@ private class TrackMuxer(
         track
     }
 
-    fun write(track: Int, data: ByteBuffer, info: MediaCodec.BufferInfo) = synchronized(lock) {
-        if (!stopped()) muxer.writeSampleData(track, data, info)
+    fun write(track: Int, data: ByteBuffer, info: MediaCodec.BufferInfo): Unit = synchronized(lock) {
+        if (stopped()) return
+        written += info.size
+        if (written > largestFile) throw ExportException(ExportFailure.TOO_LARGE)
+        muxer.writeSampleData(track, data, info)
     }
 
     fun finish() = muxer.stop()

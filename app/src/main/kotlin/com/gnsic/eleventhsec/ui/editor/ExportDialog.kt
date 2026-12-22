@@ -100,10 +100,12 @@ class ExportDialog(private val activity: Activity, private val onStart: () -> Un
             val bytes = settings.estimate(project)
             val length = project.frameRate.timecode(project.duration)
             summary.text = activity.getString(R.string.export_summary, activity.spec(project), length, size(bytes))
-            warning.text = activity.getString(R.string.export_low_space, size(free))
-            warning.visibility = if (free < bytes * 11 / 10 + Exporter.LEAST_SPACE) View.VISIBLE else View.GONE
+            val tooLarge = bytes > Exporter.LARGEST_FILE
+            warning.text = if (tooLarge) activity.getString(R.string.export_error_large)
+            else activity.getString(R.string.export_low_space, size(free))
+            warning.visibility = if (tooLarge || free < bytes * 11 / 10 + Exporter.LEAST_SPACE) View.VISIBLE else View.GONE
+            dialog!!.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = !tooLarge
         }
-        refresh()
         val content = activity.column {
             setPadding(dp(20), dp(4), dp(20), dp(4))
             section(R.string.export_format)
@@ -124,6 +126,7 @@ class ExportDialog(private val activity: Activity, private val onStart: () -> Un
                     watch(Exports.start(activity, project, settings))
                 },
         )
+        refresh()
     }
 
     private fun LinearLayout.section(title: Int) =

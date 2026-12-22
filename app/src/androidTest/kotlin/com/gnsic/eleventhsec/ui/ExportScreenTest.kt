@@ -167,6 +167,20 @@ class ExportScreenTest {
         assertNull(Gallery(ui.context).unfinished)
     }
 
+    /** Android 10'un yazıcısı 4 GB'ta durur; uzun süren bir iş bunu sonunda öğrenmemeli. */
+    @Test
+    fun tooLargeVideoCannotBeStarted() {
+        open(project(14 * 60 * 60, "quad.png").copy(width = 1920, height = 1080, frameRate = FrameRate.FPS_60))
+        ui.tap(R.string.export)
+        ui.waitFor(ui.string(R.string.quality_high))
+        ui.tap(R.string.quality_high)
+        ui.shot("65-cok-buyuk")
+        assertEquals(Build.VERSION.SDK_INT >= 30, ui.isEnabled(ui.string(R.string.export)))
+        ui.tap(R.string.quality_low)
+        assertTrue(ui.isEnabled(ui.string(R.string.export)))
+        ui.tap(ui.context.getString(android.R.string.cancel))
+    }
+
     @Test
     fun unreadableMediaIsNamedBeforeStarting() {
         val before = ui.main { Exports.job }

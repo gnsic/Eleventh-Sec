@@ -199,12 +199,15 @@ class ExporterTest {
         }
     }
 
-    private fun failure(name: String, flags: Int, leastSpace: Long? = null): ExportException {
+    private fun failure(name: String, flags: Int, leastSpace: Long? = null, largestFile: Long? = null): ExportException {
         val p = project("n30.mp4").let { it.trimEnd(it.all[0].id, 10) }
         val out = File(context.getExternalFilesDir(null), name).also(File::delete)
         val fd = Os.open(out.path, OsConstants.O_RDWR or OsConstants.O_CREAT or flags, 384)
         try {
-            Exporter(context, p, ExportSettings(), fd, leastSpace = leastSpace ?: Exporter.LEAST_SPACE).run {}
+            Exporter(
+                context, p, ExportSettings(), fd,
+                leastSpace = leastSpace ?: Exporter.LEAST_SPACE, largestFile = largestFile ?: Exporter.LARGEST_FILE,
+            ).run {}
         } catch (e: ExportException) {
             return e
         } finally {
@@ -222,6 +225,11 @@ class ExporterTest {
     @Test
     fun exportStopsBeforeTheDiskIsFull() {
         assertEquals(ExportFailure.NO_SPACE, failure("full.mp4", 0, leastSpace = Long.MAX_VALUE).reason)
+    }
+
+    @Test
+    fun exportStopsAtTheLargestFileTheWriterCanHandle() {
+        assertEquals(ExportFailure.TOO_LARGE, failure("large.mp4", 0, largestFile = 10_000).reason)
     }
 
     @Test
