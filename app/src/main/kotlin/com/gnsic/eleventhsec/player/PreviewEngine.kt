@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
 import com.gnsic.eleventhsec.core.model.Project
@@ -154,19 +155,22 @@ class PreviewEngine(private val context: Context, project: Project, private val 
         listener.onPlayingChanged(false)
     }
 
-    /** Çözücüleri ve önbelleği bırakır (arka plan, dışa aktarma); gerekince kendiliğinden geri gelir. */
+    /**
+     * Çözücüleri ve önbelleği bırakır (arka plan, dışa aktarma); gerekince kendiliğinden geri gelir. Geçici
+     * bir aksaklıkla açılamamış dosyalar da o zaman yeniden denenir.
+     */
     fun suspend() {
         pause()
         audio.releaseDecoders()
-        urgently { renderer.videos.releaseAll() }
+        urgently {
+            renderer.videos.releaseAll()
+            forgetFailures()
+        }
     }
 
     /** Eksik dosyalar yeniden bağlanınca tekrar denenir. */
     fun retryMedia() {
-        handler.post {
-            renderer.videos.forgetFailures()
-            renderer.stills.forgetMissing()
-        }
+        handler.post(::forgetFailures)
         refreshSoon()
     }
 
@@ -219,21 +223,35 @@ class PreviewEngine(private val context: Context, project: Project, private val 
         renderer.videos.cacheBytes = (width.toLong() * height * 4 * CACHED_FRAMES).coerceAtMost(MAX_CACHE_BYTES)
     }
 
+    private fun forgetFailures() {
+        renderer.videos.forgetFailures()
+        renderer.stills.forgetMissing()
+    }
+
     private fun prepare(project: Project, frame: Int, browsing: Boolean) =
         renderer.prepare(project, frame, width.toFloat() / project.width, browsing)
 
+    /** Sürücünün bildirdiği hata önizlemede en çok bir kareye mal olur; aynı hata dışa aktarmayı durdurur. */
+    private inline fun drawing(draw: () -> Unit) = try {
+        draw()
+    } catch (e: GlException) {
+        Log.e("PreviewEngine", "kare çizilemedi", e)
+    }
+
     private fun refresh() {
         if (window == null || playback != null) return
-        val project = project
-        val wanted = target
-        val prepared = prepare(project, wanted.coerceIn(0, maxOf(project.duration - 1, 0)), browsing = true)
-        val started = System.nanoTime()
-        while (!renderer.await(prepared, 50)) {
-            val outdated = target != wanted || this.project !== project
-            if (urgent.get() > 0 || (outdated && System.nanoTime() - started > STALE_NS)) return
+        drawing {
+            val project = project
+            val wanted = target
+            val prepared = prepare(project, wanted.coerceIn(0, maxOf(project.duration - 1, 0)), browsing = true)
+            val started = System.nanoTime()
+            while (!renderer.await(prepared, 50)) {
+                val outdated = target != wanted || this.project !== project
+                if (urgent.get() > 0 || (outdated && System.nanoTime() - started > STALE_NS)) return
+            }
+            present(prepared)
+            warmUp(project)
         }
-        present(prepared)
-        warmUp(project)
     }
 
     private fun present(prepared: FrameRenderer.Prepared) {
@@ -301,7 +319,7 @@ class PreviewEngine(private val context: Context, project: Project, private val 
             }
             if (frame >= project.duration) return
             Choreographer.getInstance().postFrameCallback(this)
-            if (window != null) advance(project, frame)
+            if (window != null) drawing { advance(project, frame) }
         }
 
         /** Şimdi çizilen kare ekranda göründüğünde duyulacak olan konum. */

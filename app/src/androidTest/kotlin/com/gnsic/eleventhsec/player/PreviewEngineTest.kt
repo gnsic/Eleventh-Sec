@@ -2,6 +2,7 @@ package com.gnsic.eleventhsec.player
 
 import android.graphics.PixelFormat
 import android.media.ImageReader
+import android.opengl.GLES30
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -9,15 +10,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gnsic.eleventhsec.TestMedia
 import com.gnsic.eleventhsec.core.edit.insertMedia
+import com.gnsic.eleventhsec.core.edit.insertText
 import com.gnsic.eleventhsec.core.edit.rippleDelete
 import com.gnsic.eleventhsec.core.edit.split
 import com.gnsic.eleventhsec.core.edit.trimEnd
 import com.gnsic.eleventhsec.core.edit.updateLayer
 import com.gnsic.eleventhsec.core.model.Clip
 import com.gnsic.eleventhsec.core.model.Project
+import com.gnsic.eleventhsec.core.model.TextContent
 import com.gnsic.eleventhsec.core.time.FrameRate
 import com.gnsic.eleventhsec.media.MediaProbe
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -205,23 +211,54 @@ class PreviewEngineTest {
         waitShown(15)
     }
 
-    /** [rounds] kez açar, [use] sonrasında kapatır; hiçbir iş parçacığı çökmemeli. */
-    private fun openAndClose(project: Project, rounds: Int, use: (PreviewEngine) -> Unit) {
+    /** [block] sürerken hiçbir iş parçacığı çökmemeli. */
+    private fun withoutCrashes(block: () -> Unit) {
         val crashes = CopyOnWriteArrayList<Throwable>()
         val handler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { _, e -> crashes += e }
         try {
-            repeat(rounds) {
-                val engine = open(project)
-                use(engine)
-                this.engine = null
-                main { engine.close() }
-                waitFor("çizimin durması") { Thread.getAllStackTraces().keys.none { it.name == "preview" } }
-            }
+            block()
             assertEquals(emptyList<Throwable>(), crashes)
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(handler)
         }
+    }
+
+    /** [rounds] kez açar, [use] sonrasında kapatır. */
+    private fun openAndClose(project: Project, rounds: Int, use: (PreviewEngine) -> Unit) = withoutCrashes {
+        repeat(rounds) {
+            val engine = open(project)
+            use(engine)
+            this.engine = null
+            main { engine.close() }
+            waitFor("çizimin durması") { Thread.getAllStackTraces().keys.none { it.name == "preview" } }
+        }
+    }
+
+    /** Ekran kartı sürücüsünün bildirdiği hata en çok bir kareye mal olmalı; uygulama kapanmamalı. */
+    @Test
+    fun graphicsErrorsCostOneFrameAtMost() = withoutCrashes {
+        // Videonun dokusu yenilenirken Android bekleyen hatayı siler; metin çizilirken hata çizime denk gelir.
+        val engine = open(Project("p", "Test", 320, 180, FrameRate.FPS_30).insertText(TextContent("A"), 0, null).project)
+        waitShown(-1)
+        val drawing = Handler((Thread.getAllStackTraces().keys.first { it.name == "preview" } as HandlerThread).looper)
+        fun fail() = drawing.post { GLES30.glEnable(-1) }
+        fun waitForMore(frames: Int) {
+            val before = screen.shown.size
+            waitFor("hatadan sonra çizim") { screen.shown.size >= before + frames }
+        }
+        fail()
+        main { engine.seek(10) }
+        val drawn = CountDownLatch(1)
+        drawing.post(drawn::countDown)
+        drawn.await(5, TimeUnit.SECONDS)
+        main { engine.seek(20) }
+        waitForMore(1)
+        main { engine.play() }
+        waitFor("oynatma") { positions.lastOrNull().let { it != null && it > 21 } }
+        fail()
+        waitForMore(5)
+        main { engine.pause() }
     }
 
     /** Ekran, görseller yüklenirken kapatılabilir; yükleyici çizimin altından çekilmemeli. */
@@ -249,6 +286,23 @@ class PreviewEngineTest {
         main { engine.setSurface(null) }
         val took = SystemClock.uptimeMillis() - started
         assertTrue("$took ms bekledi", took < 1_000)
+    }
+
+    /** Dosya geçici olarak açılamamış olabilir (çıkarılan kart, meşgul çözücü); uygulamaya dönünce yeniden denenmeli. */
+    @Test
+    fun filesThatFailedAreTriedAgainAfterReturning() {
+        val file = File(context.cacheDir, "sonradan.mp4").apply { delete() }
+        val lost = project().let { p -> p.copy(assets = p.assets.mapValues { it.value.copy(uri = "file://${file.path}") }) }
+        try {
+            val engine = open(lost)
+            waitShown(-1)
+            TestMedia.file("n30.mp4").copyTo(file)
+            main { engine.suspend() }
+            main { engine.seek(50) }
+            waitShown(50)
+        } finally {
+            file.delete()
+        }
     }
 
     @Test
