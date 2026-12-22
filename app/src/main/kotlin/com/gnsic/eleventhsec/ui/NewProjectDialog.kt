@@ -1,5 +1,6 @@
 package com.gnsic.eleventhsec.ui
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.text.Editable
@@ -84,6 +85,7 @@ class NewProjectDialog(private val activity: Activity, private val name: String,
         })
     }
 
+    @SuppressLint("SetTextI18n") // Kutunun içeriği cümle değil, geri okunacak sayı.
     private fun pickSize(size: Resolution?) {
         sizes.selected = setOf(size)
         custom.visibility = if (size == null) View.VISIBLE else View.GONE

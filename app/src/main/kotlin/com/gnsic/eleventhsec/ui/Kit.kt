@@ -125,6 +125,7 @@ private object ButtonRole : View.AccessibilityDelegate() {
 }
 
 /** Seçeneklerden biri ya da birkaçı seçili olabilen, sığmayınca alt satıra geçen düğmeler. */
+@SuppressLint("ViewConstructor")
 class Chips<T>(context: Context, private val options: List<Pair<T, CharSequence>>, private val onPick: (T) -> Unit) :
     FlowLayout(context) {
     var selected: Set<T> = emptySet()

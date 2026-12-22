@@ -1,5 +1,6 @@
 package com.gnsic.eleventhsec.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -36,6 +37,7 @@ class Projects private constructor(private val context: Context) {
     }
 
     companion object {
+        @SuppressLint("StaticFieldLeak") // Uygulama bağlamı tutulur; o da süreçle aynı ömürde.
         @Volatile
         private var instance: Projects? = null
 

@@ -1,5 +1,6 @@
 package com.gnsic.eleventhsec.export
 
+import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -11,6 +12,7 @@ import java.io.IOException
  * Cihazın galerisindeki "Eleventh Sec" klasörü. Dosya [publish] çağrılana kadar başka hiçbir yerde
  * görünmez; yarım kalırsa silinir.
  */
+@SuppressLint("ApplySharedPref") // [unfinished] diskteki dosyayla aynı anda değişmeli: geç yazılırsa bitmiş video silinir.
 class Gallery(private val context: Context) {
     private val resolver = context.contentResolver
 
@@ -57,7 +59,8 @@ class Gallery(private val context: Context) {
         resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
 
-    /** Videoların yazıldığı bölümdeki boş yer, bayt. */
+    /** Videoların yazıldığı bölümdeki boş yer, bayt. Önceden yer ayrılmadığından silinebilir önbellekler sayılmaz. */
+    @SuppressLint("UsableSpace")
     fun freeSpace(): Long = context.getExternalFilesDir(null)?.usableSpace ?: Long.MAX_VALUE
 
     private companion object {

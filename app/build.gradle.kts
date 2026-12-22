@@ -39,6 +39,12 @@ android {
         }
     }
 
+    lint {
+        warningsAsErrors = true
+        // Android sürümü, üzerinde denenerek bilerek yükseltilir; yenisi çıktı diye derleme bozulmasın.
+        disable += listOf("OldTargetApi", "GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

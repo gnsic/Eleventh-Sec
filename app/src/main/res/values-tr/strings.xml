@@ -37,7 +37,7 @@
     <string name="next_frame">Sonraki kare</string>
     <string name="previous_cut">Önceki kesme</string>
     <string name="next_cut">Sonraki kesme</string>
-    <string name="diagnostics">%1$.1f ms  ·  %2$d atlanan  ·  %3$d çözücü</string>
+    <string name="diagnostics">%1$.1f ms  ·  atlanan %2$d  ·  çözücü %3$d</string>
     <string name="more">Diğer</string>
     <string name="close_panel">Kapat</string>
     <string name="number_range">%1$s ile %2$s arasında bir sayı gir</string>
@@ -141,7 +141,6 @@
     <string name="export_hide">Arka planda sürdür</string>
     <string name="exported">Dışa aktarıldı</string>
     <string name="export_saved">Galerine kaydedildi: %1$s (%2$s)</string>
-    <string name="export_missing_frames">Kodlayıcı %1$d kareyi yazmadı.</string>
     <string name="share">Paylaş</string>
     <string name="open">Aç</string>
     <string name="export_failed">Dışa aktarılamadı</string>
@@ -190,6 +189,10 @@
     <plurals name="frames">
         <item quantity="one">%1$d kare</item>
         <item quantity="other">%1$d kare</item>
+    </plurals>
+    <plurals name="export_missing_frames">
+        <item quantity="one">Kodlayıcı %1$d kareyi yazmadı.</item>
+        <item quantity="other">Kodlayıcı %1$d kareyi yazmadı.</item>
     </plurals>
     <plurals name="timeline_layers">
         <item quantity="one">Zaman çizelgesi, %1$d katman</item>

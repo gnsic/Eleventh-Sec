@@ -182,7 +182,7 @@ class ExportDialog(private val activity: Activity, private val onStart: () -> Un
 
     private fun succeed(state: ExportState.Done) {
         var text = activity.getString(R.string.export_saved, state.name, size(state.bytes))
-        if (state.missingFrames > 0) text += "\n\n" + activity.getString(R.string.export_missing_frames, state.missingFrames)
+        if (state.missingFrames > 0) text += "\n\n" + activity.resources.getQuantityString(R.plurals.export_missing_frames, state.missingFrames, state.missingFrames)
         replace(
             AlertDialog.Builder(activity).setTitle(R.string.exported).setMessage(text)
                 .setPositiveButton(R.string.share) { _, _ -> share(state.uri) }

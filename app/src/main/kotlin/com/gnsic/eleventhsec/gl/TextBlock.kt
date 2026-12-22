@@ -93,7 +93,12 @@ class TextBlock(content: TextContent, canvasWidth: Int, canvasHeight: Int) {
                 TextFont.MONO -> "monospace"
                 TextFont.CONDENSED -> "sans-serif-condensed"
             },
-            (if (style.bold) Typeface.BOLD else 0) or (if (style.italic) Typeface.ITALIC else 0),
+            when {
+                style.bold && style.italic -> Typeface.BOLD_ITALIC
+                style.bold -> Typeface.BOLD
+                style.italic -> Typeface.ITALIC
+                else -> Typeface.NORMAL
+            },
         )
 
         /** Yazı tipinde kalın ya da italik kesim yoksa taklit eder. */

@@ -38,7 +38,7 @@
     <string name="next_frame">Next frame</string>
     <string name="previous_cut">Previous cut</string>
     <string name="next_cut">Next cut</string>
-    <string name="diagnostics">%1$.1f ms  ·  %2$d dropped  ·  %3$d decoders</string>
+    <string name="diagnostics">%1$.1f ms  ·  dropped %2$d  ·  decoders %3$d</string>
     <string name="more">More</string>
     <string name="close_panel">Close</string>
     <string name="number_range">Enter a number from %1$s to %2$s</string>
@@ -142,7 +142,6 @@
     <string name="export_hide">Continue in background</string>
     <string name="exported">Exported</string>
     <string name="export_saved">Saved to your gallery: %1$s (%2$s)</string>
-    <string name="export_missing_frames">The encoder left out %1$d frames.</string>
     <string name="share">Share</string>
     <string name="open">Open</string>
     <string name="export_failed">Couldn’t export</string>
@@ -191,6 +190,10 @@
     <plurals name="frames">
         <item quantity="one">%1$d frame</item>
         <item quantity="other">%1$d frames</item>
+    </plurals>
+    <plurals name="export_missing_frames">
+        <item quantity="one">The encoder left out %1$d frame.</item>
+        <item quantity="other">The encoder left out %1$d frames.</item>
     </plurals>
     <plurals name="timeline_layers">
         <item quantity="one">Timeline, %1$d layer</item>
