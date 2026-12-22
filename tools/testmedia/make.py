@@ -66,8 +66,9 @@ def main():
         video("n24.mp4", 120, "24", ["-c:v", "libx265", "-preset", "slow", "-crf", "20", "-tag:v", "hvc1", "-x265-params",
                                      "keyint=24:min-keyint=24:open-gop=1:bframes=4:log-level=error"])
         video("n60.mp4", 300, "60", [*x264, "-g", "60"], audio=mono)
-        # Değişken kare hızı: zaman damgaları ±0,4 kare titrer.
-        video("vfr.mp4", 150, "30", [*x264, "-g", "30"], filters="settb=1/90000,setpts=(N+0.4*sin(N*1.7)+0.4)/30/TB",
+        # Değişken kare hızı: zaman damgaları ±0,4 kare titrer. İlk kare 0'da: Android 10, dosya
+        # başındaki boş düzenleme girdisini (elst) yok sayıyor.
+        video("vfr.mp4", 150, "30", [*x264, "-g", "30"], filters="settb=1/90000,setpts=(N+0.4*sin(N*1.7))/30/TB",
               extra=["-fps_mode", "vfr", "-enc_time_base", "1:90000", "-video_track_timescale", "90000"])
         ffmpeg("-display_rotation:v:0", "-90", "-i", OUT / "n30.mp4", "-t", "2", "-c", "copy", OUT / "rotated.mp4")
         ffmpeg("-i", mono, "-c:a", "aac", "-b:a", "64k", OUT / "beeps.m4a")

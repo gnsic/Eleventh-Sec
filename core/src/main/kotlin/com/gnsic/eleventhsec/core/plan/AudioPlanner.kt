@@ -102,7 +102,5 @@ object AudioPlanner {
         return (content is AudioContent || asset.hasAudio) && !silent
     }
 
-    private fun Clip.continues(left: Clip): Boolean =
-        transitionIn == null && left.end == start && left.assetId == assetId &&
-            left.speedPct == speedPct && left.sourceAt(left.duration) == sourceIn
+    private fun Clip.continues(left: Clip): Boolean = transitionIn == null && continuesSource(left)
 }

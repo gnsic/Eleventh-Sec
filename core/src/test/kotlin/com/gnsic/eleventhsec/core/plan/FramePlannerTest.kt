@@ -3,8 +3,10 @@ package com.gnsic.eleventhsec.core.plan
 import com.gnsic.eleventhsec.core.RandomEdits
 import com.gnsic.eleventhsec.core.clips
 import com.gnsic.eleventhsec.core.edit.insertMedia
+import com.gnsic.eleventhsec.core.edit.rippleDelete
 import com.gnsic.eleventhsec.core.edit.setFade
 import com.gnsic.eleventhsec.core.edit.setProperty
+import com.gnsic.eleventhsec.core.edit.setSpeed
 import com.gnsic.eleventhsec.core.edit.setTransition
 import com.gnsic.eleventhsec.core.edit.split
 import com.gnsic.eleventhsec.core.edit.trimEnd
@@ -153,5 +155,49 @@ class FramePlannerTest {
     private fun LayerPlan.renamed(from: Long, to: Long): LayerPlan = when (this) {
         is ClipPlan -> if (clipId == from) copy(clipId = to) else this
         is TransitionPlan -> copy(from = this.from.renamed(from, to) as ClipPlan, to = this.to.renamed(from, to) as ClipPlan)
+    }
+
+    @Test
+    fun `plan klibin hizini tasir`() {
+        val p = sequence(1)
+        assertEquals(100, single(p, 0).speedPct)
+        assertEquals(250, single(p.setSpeed(p.clips.single().id, 250), 0).speedPct)
+    }
+
+    @Test
+    fun `yaklasan video ilk karesiyle birlikte onceden bildirilir`() {
+        val p = sequence(2, seconds = 4.0).let { it.trimStart(it.clips[1].id, 150) }
+        assertTrue(FramePlanner.upcomingVideos(p, 100, 49).isEmpty())
+        val next = FramePlanner.upcomingVideos(p, 100, 50).single()
+        assertEquals(p.clips[1].id, next.clipId)
+        assertEquals(3_000L, next.source)
+        assertTrue("başlamış klip yaklaşan sayılmaz", FramePlanner.upcomingVideos(p, 150, 50).isEmpty())
+    }
+
+    @Test
+    fun `ayni kaynagi surduren parca yaklasan sayilmaz`() {
+        val p = sequence(1)
+        val cut = p.split(p.clips.single().id, 100)!!.project
+        assertTrue(FramePlanner.upcomingVideos(cut, 90, 30).isEmpty())
+        // Arası kesilip birleştirilmiş klipte ise kaynak atlar.
+        val jump = cut.split(cut.clips[1].id, 120)!!.project.let { it.rippleDelete(it.clips[1].id) }
+        assertEquals(12_000L, FramePlanner.upcomingVideos(jump, 90, 30).single().source)
+    }
+
+    @Test
+    fun `gecisli klip gecisin basladigi karede yaklasir`() {
+        val base = sequence(2, seconds = 4.0)
+        val p = base.setTransition(base.clips[1].id, TransitionType.CROSSFADE, 20)
+        assertTrue(FramePlanner.upcomingVideos(p, 90, 19).isEmpty())
+        assertEquals(p.clips[1].id, FramePlanner.upcomingVideos(p, 90, 20).single().clipId)
+    }
+
+    @Test
+    fun `gizli katman ve goruntusuz klipler onceden hazirlanmaz`() {
+        val p = emptyProject().insertMedia(listOf(video("a"), image("b"), video("c")), 0, null)!!.project
+        val c = p.clips[2]
+        assertEquals("görselin ardındaki video", c.id, FramePlanner.upcomingVideos(p, 299, 200).single().clipId)
+        val hidden = p.updateLayer(p.layers.single().id) { it.copy(hidden = true) }
+        assertTrue(FramePlanner.upcomingVideos(hidden, 299, 200).isEmpty())
     }
 }

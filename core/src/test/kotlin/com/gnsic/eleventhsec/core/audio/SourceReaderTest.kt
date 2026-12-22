@@ -7,6 +7,7 @@ import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 class SourceReaderTest {
@@ -102,5 +103,34 @@ class SourceReaderTest {
         val out = SourceReader(feed).readAll(0, 1_000).left()
         assertEquals(0f, out[479], 0f)
         assertEquals(0.5f, out[480], 0f)
+    }
+
+    /** Paketlerin gerçek yerini [shift] ile bozup damgalayan akış. */
+    private fun stamped(shift: (Int) -> Int) = object : PcmFeed {
+        val inner = FakeFeed(48_000, 2, 48_000 * 4L, signal = sine(1_000.0))
+        override fun seek(us: Long) = inner.seek(us)
+        override fun next() = inner.next()?.let { PcmChunk(it.start + shift((it.start / 1024).toInt()), it.data, it.frames, it.sampleRate, it.channels) }
+        override fun close() = Unit
+    }
+
+    @Test
+    fun `yuvarlanmis zaman damgalari citirti uretmez`() {
+        val random = Random(3)
+        val jitter = IntArray(400) { random.nextInt(-48, 49) }
+        val out = SourceReader(stamped { jitter[it] }).readAll(48_000, 48_000).left()
+        val tone = out.amplitudeAt(1_000.0)
+        val rest = sqrt(maxOf(out.rms() * out.rms() - tone * tone / 2, 0.0))
+        assertEquals(0.5, tone, 0.002)
+        assertTrue("ton dışı artık=$rest", rest < 0.003)
+    }
+
+    @Test
+    fun `akistaki gercek bosluk yerinde kalir`() {
+        // 47. paketten sonrası 200 ms ileriden başlıyor.
+        val gapStart = 47 * 1024
+        val out = SourceReader(stamped { if (it >= 47) 9_600 else 0 }).readAll(0, 96_000).left()
+        assertTrue(out.copyOfRange(gapStart - 500, gapStart).rms() > 0.3)
+        assertEquals(0.0, out.copyOfRange(gapStart, gapStart + 9_600).rms(), 0.0)
+        assertTrue(out.copyOfRange(gapStart + 9_600, gapStart + 10_100).rms() > 0.3)
     }
 }

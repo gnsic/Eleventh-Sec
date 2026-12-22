@@ -8,6 +8,7 @@ import com.gnsic.eleventhsec.core.model.Project
 import com.gnsic.eleventhsec.core.model.Property
 import com.gnsic.eleventhsec.core.model.TransitionType
 import com.gnsic.eleventhsec.core.model.UNITS_PER_FRAME
+import com.gnsic.eleventhsec.core.model.VideoContent
 import com.gnsic.eleventhsec.core.model.assetId
 import com.gnsic.eleventhsec.core.model.frames
 
@@ -24,6 +25,7 @@ data class ClipPlan(
     val scale: Float,
     val rotation: Float,
     val opacity: Float,
+    val speedPct: Int = 100,
 ) : LayerPlan
 
 data class TransitionPlan(
@@ -47,6 +49,26 @@ object FramePlanner {
             val layer = project.layers[i]
             if (layer.kind != LayerKind.VISUAL || layer.hidden) continue
             planLayer(project, layer, frame)?.let(out::add)
+        }
+        return out
+    }
+
+    /**
+     * [frame] karesinden sonraki [horizon] karede ilk kez görünecek videolar, ilk kareleriyle.
+     * Çözücüler kesme anına kadar hazır olsun diye kullanılır.
+     */
+    fun upcomingVideos(project: Project, frame: Int, horizon: Int): List<ClipPlan> {
+        val out = ArrayList<ClipPlan>()
+        for (layer in project.layers) {
+            if (layer.kind != LayerKind.VISUAL || layer.hidden) continue
+            for ((i, clip) in layer.clips.withIndex()) {
+                val shownAt = clip.start - (clip.transitionIn?.framesBefore ?: 0)
+                if (shownAt > frame + horizon) break
+                if (shownAt <= frame || clip.content !is VideoContent) continue
+                if (i > 0 && clip.continuesSource(layer.clips[i - 1])) continue
+                out += clipPlan(project, layer, i, shownAt)
+                break
+            }
         }
         return out
     }
@@ -92,6 +114,7 @@ object FramePlanner {
             scale = clip[Property.SCALE].at(local),
             rotation = clip[Property.ROTATION].at(local),
             opacity = opacity,
+            speedPct = clip.speedPct,
         )
     }
 
@@ -102,6 +125,10 @@ object FramePlanner {
         return source.coerceIn(0, asset.frames(frameRate).toLong() * UNITS_PER_FRAME - 1)
     }
 }
+
+/** Bu klip, [left] klibinin kaynağını kaldığı kareden aynı hızla sürdürüyor mu? */
+internal fun Clip.continuesSource(left: Clip): Boolean =
+    left.end == start && left.assetId == assetId && left.speedPct == speedPct && left.sourceAt(left.duration) == sourceIn
 
 /** [frame] karesini kaplayan klibin sırası, yoksa -1. */
 fun Layer.indexAt(frame: Int): Int {
@@ -118,3 +145,10 @@ fun Layer.indexAt(frame: Int): Int {
     }
     return -1
 }
+
+/** Katmanda çizilecek klipler: tek klip ya da geçişin iki yanı. */
+val LayerPlan.clips: List<ClipPlan>
+    get() = when (this) {
+        is ClipPlan -> listOf(this)
+        is TransitionPlan -> listOf(from, to)
+    }

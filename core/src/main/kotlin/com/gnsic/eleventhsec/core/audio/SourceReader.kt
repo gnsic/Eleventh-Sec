@@ -1,6 +1,7 @@
 package com.gnsic.eleventhsec.core.audio
 
 import com.gnsic.eleventhsec.core.time.SAMPLE_RATE
+import kotlin.math.abs
 
 /**
  * Sıralı çözücüyü rastgele erişimli 48 kHz stereo kaynağa çevirir. Yakın geçmişi pencerede tutar;
@@ -98,7 +99,9 @@ class SourceReader(private val feed: PcmFeed) : PcmSource {
             size = 0
         }
         if (size == 0) start = chunk.start
-        val gap = (chunk.start - (start + size)).coerceIn(-chunk.frames.toLong(), rate * 10L).toInt()
+        // Damgalar çoğu dosyada yuvarlanmıştır; küçük farkı örnek ekleyip atarak kapatmak çıtırtı üretir.
+        var gap = (chunk.start - (start + size)).coerceIn(-chunk.frames.toLong(), rate * 10L).toInt()
+        if (abs(gap) <= rate * JITTER_MS / 1_000) gap = 0
         val skip = maxOf(-gap, 0)
         val silence = maxOf(gap, 0)
         val added = silence + chunk.frames - skip
@@ -125,6 +128,9 @@ class SourceReader(private val feed: PcmFeed) : PcmSource {
 
     private companion object {
         const val BLOCK = 4_096
+
+        /** Ardışık paketlerin zaman damgasında yuvarlama sayılan en büyük sapma. */
+        const val JITTER_MS = 15
 
         /** Zaman gericinin geriye bakabilmesi için tutulan geçmiş, 48 kHz örneği. */
         const val KEEP = 8_192L

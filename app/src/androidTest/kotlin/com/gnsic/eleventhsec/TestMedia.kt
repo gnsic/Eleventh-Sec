@@ -6,10 +6,13 @@ import java.io.File
 
 /** tools/testmedia/make.py ile üretilen dosyaları uygulamanın önbelleğine açar. */
 object TestMedia {
+    /** Uygulama verisi kurulumlar arasında kaldığı için her koşuda bir kez yeniden açılır. */
+    private val fresh = HashSet<String>()
+
     fun file(name: String): File {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val out = File(instrumentation.targetContext.cacheDir, "testmedia/$name")
-        if (!out.exists()) {
+        if (fresh.add(name)) {
             out.parentFile!!.mkdirs()
             instrumentation.context.assets.open(name).use { input -> out.outputStream().use(input::copyTo) }
         }
