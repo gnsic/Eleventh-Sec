@@ -1,4 +1,202 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Eleventh Sec</string>
+
+    <!-- Proje listesi -->
+    <string name="new_project">New project</string>
+    <string name="no_projects">No projects yet.</string>
+    <string name="project_name">Project %1$d</string>
+    <string name="project_spec">%1$d×%2$d · %3$d fps</string>
+    <string name="project_unreadable">This project can’t be opened</string>
+    <string name="rename">Rename</string>
+    <string name="duplicate">Duplicate</string>
+    <string name="delete">Delete</string>
+    <string name="delete_project">Delete “%1$s”? Your media files stay where they are.</string>
+    <string name="copy_name">%1$s copy</string>
+    <string name="name_error">Enter a name</string>
+    <string name="save_failed">Couldn’t save. Check your free space.</string>
+
+    <!-- Yeni proje -->
+    <string name="resolution">Resolution</string>
+    <string name="custom_size">Custom</string>
+    <string name="width">Width</string>
+    <string name="height">Height</string>
+    <string name="frame_rate">Frame rate (fps)</string>
+    <string name="create">Create</string>
+    <string name="size_error">Use even numbers from %1$d to %2$d.</string>
+    <string name="size_unsupported">This device can’t export video at this size. You can still edit.</string>
+
+    <!-- Düzenleyici -->
+    <string name="back">Back</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
+    <string name="export">Export</string>
+    <string name="preview">Preview</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="previous_frame">Previous frame</string>
+    <string name="next_frame">Next frame</string>
+    <string name="previous_cut">Previous cut</string>
+    <string name="next_cut">Next cut</string>
+    <string name="diagnostics">%1$.1f ms  ·  %2$d dropped  ·  %3$d decoders</string>
+    <string name="more">More</string>
+    <string name="close_panel">Close</string>
+    <string name="number_range">Enter a number from %1$s to %2$s</string>
+    <string name="percent">%1$s%%</string>
+
+    <!-- Çizelge -->
+    <string name="timeline_empty">Empty project. Add a layer below.</string>
+    <string name="layer_visual_letter">V</string>
+    <string name="layer_audio_letter">A</string>
+
+    <!-- Medya -->
+    <string name="media_missing">Media not found</string>
+    <string name="relink">Locate media</string>
+    <string name="relink_mismatch">This file can’t replace it: different type or too short.</string>
+    <string name="reading_media">Reading media…</string>
+    <string name="unplayable">This device can’t play: %1$s</string>
+    <string name="no_file_picker">No file picker on this device</string>
+
+    <!-- Araçlar -->
+    <string name="add">＋ Add</string>
+    <string name="add_visual">Add video / image</string>
+    <string name="add_audio">Add audio</string>
+    <string name="add_text">Add text</string>
+    <string name="add_visual_layer">Empty visual layer</string>
+    <string name="add_audio_layer">Empty audio layer</string>
+    <string name="split">Split</string>
+    <string name="trim_start">Trim start</string>
+    <string name="trim_end">Trim end</string>
+    <string name="ripple_delete">Delete and close gap</string>
+    <string name="detach_audio">Detach audio</string>
+    <string name="hide_layer">Hide</string>
+    <string name="show_layer">Show</string>
+    <string name="mute_layer">Mute</string>
+    <string name="unmute_layer">Unmute</string>
+    <string name="lock_layer">Lock</string>
+    <string name="unlock_layer">Unlock</string>
+    <string name="layer_up">Move up</string>
+    <string name="layer_down">Move down</string>
+    <string name="delete_layer">Delete layer</string>
+
+    <!-- Paneller -->
+    <string name="panel_text">Text</string>
+    <string name="panel_transform">Transform</string>
+    <string name="panel_speed">Speed</string>
+    <string name="panel_volume">Volume</string>
+    <string name="panel_fade">Fade</string>
+    <string name="panel_transition">Transition</string>
+    <string name="position_x">Position X</string>
+    <string name="position_y">Position Y</string>
+    <string name="scale">Scale</string>
+    <string name="rotation">Rotation</string>
+    <string name="opacity">Opacity</string>
+    <string name="fill_frame">Fill frame</string>
+    <string name="reset_transform">Reset</string>
+    <string name="keyframe">Keyframe</string>
+    <string name="previous_key">Previous key</string>
+    <string name="next_key">Next key</string>
+    <string name="easing_linear">Linear</string>
+    <string name="easing_ease">Smooth</string>
+    <string name="easing_hold">Hold</string>
+    <string name="speed">Speed</string>
+    <string name="clip_length">Clip length %1$s</string>
+    <string name="volume">Volume</string>
+    <string name="fade_in">Fade in</string>
+    <string name="fade_out">Fade out</string>
+    <string name="duration">Duration</string>
+
+    <!-- Metin -->
+    <string name="text_sample">Text</string>
+    <string name="text_hint">Type text</string>
+    <string name="text_size">Size</string>
+    <string name="text_color">Color</string>
+    <string name="font_sans">Sans</string>
+    <string name="font_serif">Serif</string>
+    <string name="font_mono">Mono</string>
+    <string name="font_condensed">Condensed</string>
+    <string name="bold">Bold</string>
+    <string name="italic">Italic</string>
+    <string name="align_left">Left</string>
+    <string name="align_center">Center</string>
+    <string name="align_right">Right</string>
+    <string name="outline">Outline</string>
+    <string name="outline_color">Outline color</string>
+    <string name="text_background">Background</string>
+    <string name="background_opacity">Background opacity</string>
+    <string name="none">None</string>
+    <string name="custom_color">Custom</string>
+    <string name="color_error">Enter 6 hex digits, such as #FFCC00</string>
+
+    <!-- Dışa aktarma -->
+    <string name="export_format">Format</string>
+    <string name="export_hint">H.264 plays everywhere. H.265 makes smaller files.</string>
+    <string name="export_quality">Quality</string>
+    <string name="quality_low">Low</string>
+    <string name="quality_medium">Medium</string>
+    <string name="quality_high">High</string>
+    <string name="export_summary">%1$s · %2$s · about %3$s</string>
+    <string name="export_low_space">Only %1$s free: the video may not fit.</string>
+    <string name="exporting">Exporting…</string>
+    <string name="export_progress">%1$s · %2$s left</string>
+    <string name="export_hide">Continue in background</string>
+    <string name="exported">Exported</string>
+    <string name="export_saved">Saved to your gallery: %1$s (%2$s)</string>
+    <string name="export_missing_frames">The encoder left out %1$d frames.</string>
+    <string name="share">Share</string>
+    <string name="open">Open</string>
+    <string name="export_failed">Couldn’t export</string>
+    <string name="export_error_encoder">This device can’t encode %1$s video.</string>
+    <string name="export_error_media">Can’t read %1$s. Locate the media or delete the clip.</string>
+    <string name="export_error_space">Not enough free space.</string>
+    <string name="export_error_time">Android stopped the export because it ran in the background for too long. Keep the app open and try again.</string>
+    <string name="export_error_other">Unexpected error: %1$s</string>
+    <string name="export_channel">Exports</string>
+
+    <!-- Geçişler -->
+    <string name="transition_none">Remove transition</string>
+    <string name="group_basic">Basic</string>
+    <string name="group_slide">Slide</string>
+    <string name="group_push">Push</string>
+    <string name="group_wipe">Wipe</string>
+    <string name="group_shape">Shape</string>
+    <string name="group_motion">Motion</string>
+    <string name="group_effect">Effect</string>
+    <string name="direction_left">Left</string>
+    <string name="direction_right">Right</string>
+    <string name="direction_up">Up</string>
+    <string name="direction_down">Down</string>
+    <string name="direction_diagonal">Diagonal</string>
+    <string name="transition_crossfade">Crossfade</string>
+    <string name="transition_fade_black">Through black</string>
+    <string name="transition_fade_white">Through white</string>
+    <string name="transition_circle_open">Circle open</string>
+    <string name="transition_circle_close">Circle close</string>
+    <string name="transition_clock">Clock</string>
+    <string name="transition_blinds">Blinds</string>
+    <string name="transition_doors">Doors</string>
+    <string name="transition_checker">Checker</string>
+    <string name="transition_zoom_in">Zoom in</string>
+    <string name="transition_zoom_out">Zoom out</string>
+    <string name="transition_spin">Spin</string>
+    <string name="transition_whip_left">Whip left</string>
+    <string name="transition_whip_right">Whip right</string>
+    <string name="transition_blur">Blur</string>
+    <string name="transition_pixelate">Pixelate</string>
+    <string name="transition_glitch">Glitch</string>
+    <string name="transition_flash">Flash</string>
+    <string name="transition_ripple">Ripple</string>
+
+    <plurals name="frames">
+        <item quantity="one">%1$d frame</item>
+        <item quantity="other">%1$d frames</item>
+    </plurals>
+    <plurals name="timeline_layers">
+        <item quantity="one">Timeline, %1$d layer</item>
+        <item quantity="other">Timeline, %1$d layers</item>
+    </plurals>
+    <plurals name="media_failed">
+        <item quantity="one">%1$d file couldn’t be opened</item>
+        <item quantity="other">%1$d files couldn’t be opened</item>
+    </plurals>
 </resources>

@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Proje listesi -->
+    <string name="new_project">Yeni proje</string>
+    <string name="no_projects">Henüz proje yok.</string>
+    <string name="project_name">Proje %1$d</string>
+    <string name="project_spec">%1$d×%2$d · %3$d fps</string>
+    <string name="project_unreadable">Bu proje açılamıyor</string>
+    <string name="rename">Yeniden adlandır</string>
+    <string name="duplicate">Çoğalt</string>
+    <string name="delete">Sil</string>
+    <string name="delete_project">“%1$s” silinsin mi? Medya dosyaların yerinde kalır.</string>
+    <string name="copy_name">%1$s kopyası</string>
+    <string name="name_error">Bir ad yaz</string>
+    <string name="save_failed">Kaydedilemedi. Boş alanı kontrol et.</string>
+
+    <!-- Yeni proje -->
+    <string name="resolution">Çözünürlük</string>
+    <string name="custom_size">Özel</string>
+    <string name="width">Genişlik</string>
+    <string name="height">Yükseklik</string>
+    <string name="frame_rate">Kare hızı (fps)</string>
+    <string name="create">Oluştur</string>
+    <string name="size_error">%1$d ile %2$d arasında çift sayılar gir.</string>
+    <string name="size_unsupported">Bu cihaz bu boyutta video dışa aktaramıyor. Yine de düzenleyebilirsin.</string>
+
+    <!-- Düzenleyici -->
+    <string name="back">Geri</string>
+    <string name="undo">Geri al</string>
+    <string name="redo">Yinele</string>
+    <string name="export">Dışa aktar</string>
+    <string name="preview">Önizleme</string>
+    <string name="play">Oynat</string>
+    <string name="pause">Duraklat</string>
+    <string name="previous_frame">Önceki kare</string>
+    <string name="next_frame">Sonraki kare</string>
+    <string name="previous_cut">Önceki kesme</string>
+    <string name="next_cut">Sonraki kesme</string>
+    <string name="diagnostics">%1$.1f ms  ·  %2$d atlanan  ·  %3$d çözücü</string>
+    <string name="more">Diğer</string>
+    <string name="close_panel">Kapat</string>
+    <string name="number_range">%1$s ile %2$s arasında bir sayı gir</string>
+    <string name="percent">%%%1$s</string>
+
+    <!-- Çizelge -->
+    <string name="timeline_empty">Proje boş. Aşağıdan katman ekle.</string>
+    <string name="layer_visual_letter">G</string>
+    <string name="layer_audio_letter">S</string>
+
+    <!-- Medya -->
+    <string name="media_missing">Medya bulunamadı</string>
+    <string name="relink">Medyayı bul</string>
+    <string name="relink_mismatch">Bu dosya yerine konamaz: türü farklı ya da kısa.</string>
+    <string name="reading_media">Medya okunuyor…</string>
+    <string name="unplayable">Bu cihaz oynatamıyor: %1$s</string>
+    <string name="no_file_picker">Bu cihazda dosya seçici yok</string>
+
+    <!-- Araçlar -->
+    <string name="add">＋ Ekle</string>
+    <string name="add_visual">Video / görsel ekle</string>
+    <string name="add_audio">Ses ekle</string>
+    <string name="add_text">Metin ekle</string>
+    <string name="add_visual_layer">Boş görüntü katmanı</string>
+    <string name="add_audio_layer">Boş ses katmanı</string>
+    <string name="split">Böl</string>
+    <string name="trim_start">Baştan kırp</string>
+    <string name="trim_end">Sondan kırp</string>
+    <string name="ripple_delete">Sil ve kapat</string>
+    <string name="detach_audio">Sesi ayır</string>
+    <string name="hide_layer">Gizle</string>
+    <string name="show_layer">Göster</string>
+    <string name="mute_layer">Sustur</string>
+    <string name="unmute_layer">Sesi aç</string>
+    <string name="lock_layer">Kilitle</string>
+    <string name="unlock_layer">Kilidi aç</string>
+    <string name="layer_up">Yukarı taşı</string>
+    <string name="layer_down">Aşağı taşı</string>
+    <string name="delete_layer">Katmanı sil</string>
+
+    <!-- Paneller -->
+    <string name="panel_text">Metin</string>
+    <string name="panel_transform">Dönüşüm</string>
+    <string name="panel_speed">Hız</string>
+    <string name="panel_volume">Ses</string>
+    <string name="panel_fade">Solma</string>
+    <string name="panel_transition">Geçiş</string>
+    <string name="position_x">Konum X</string>
+    <string name="position_y">Konum Y</string>
+    <string name="scale">Ölçek</string>
+    <string name="rotation">Döndürme</string>
+    <string name="opacity">Opaklık</string>
+    <string name="fill_frame">Kareyi doldur</string>
+    <string name="reset_transform">Sıfırla</string>
+    <string name="keyframe">Anahtar kare</string>
+    <string name="previous_key">Önceki anahtar</string>
+    <string name="next_key">Sonraki anahtar</string>
+    <string name="easing_linear">Doğrusal</string>
+    <string name="easing_ease">Yumuşak</string>
+    <string name="easing_hold">Sabit</string>
+    <string name="speed">Hız</string>
+    <string name="clip_length">Klip süresi %1$s</string>
+    <string name="volume">Ses düzeyi</string>
+    <string name="fade_in">Açılma</string>
+    <string name="fade_out">Kararma</string>
+    <string name="duration">Süre</string>
+
+    <!-- Metin -->
+    <string name="text_sample">Metin</string>
+    <string name="text_hint">Metin yaz</string>
+    <string name="text_size">Boyut</string>
+    <string name="text_color">Renk</string>
+    <string name="font_sans">Düz</string>
+    <string name="font_serif">Tırnaklı</string>
+    <string name="font_mono">Daktilo</string>
+    <string name="font_condensed">Dar</string>
+    <string name="bold">Kalın</string>
+    <string name="italic">İtalik</string>
+    <string name="align_left">Sola</string>
+    <string name="align_center">Ortaya</string>
+    <string name="align_right">Sağa</string>
+    <string name="outline">Dış çizgi</string>
+    <string name="outline_color">Çizgi rengi</string>
+    <string name="text_background">Arka plan</string>
+    <string name="background_opacity">Arka plan opaklığı</string>
+    <string name="none">Yok</string>
+    <string name="custom_color">Özel</string>
+    <string name="color_error">#FFCC00 gibi 6 haneli kod gir</string>
+
+    <!-- Dışa aktarma -->
+    <string name="export_format">Biçim</string>
+    <string name="export_hint">H.264 her yerde açılır. H.265 daha küçük dosya üretir.</string>
+    <string name="export_quality">Kalite</string>
+    <string name="quality_low">Düşük</string>
+    <string name="quality_medium">Orta</string>
+    <string name="quality_high">Yüksek</string>
+    <string name="export_summary">%1$s · %2$s · yaklaşık %3$s</string>
+    <string name="export_low_space">Yalnızca %1$s boş yer var, video sığmayabilir.</string>
+    <string name="exporting">Dışa aktarılıyor…</string>
+    <string name="export_progress">%1$s · kalan %2$s</string>
+    <string name="export_hide">Arka planda sürdür</string>
+    <string name="exported">Dışa aktarıldı</string>
+    <string name="export_saved">Galerine kaydedildi: %1$s (%2$s)</string>
+    <string name="export_missing_frames">Kodlayıcı %1$d kareyi yazmadı.</string>
+    <string name="share">Paylaş</string>
+    <string name="open">Aç</string>
+    <string name="export_failed">Dışa aktarılamadı</string>
+    <string name="export_error_encoder">Bu cihaz %1$s boyutunda video kodlayamıyor.</string>
+    <string name="export_error_media">%1$s okunamıyor. Medyayı bul ya da klibi sil.</string>
+    <string name="export_error_space">Yeterli boş yer yok.</string>
+    <string name="export_error_time">Android, arka planda çok uzun sürdüğü için durdurdu. Uygulamayı açık tutup yeniden dene.</string>
+    <string name="export_error_other">Beklenmeyen hata: %1$s</string>
+    <string name="export_channel">Dışa aktarma</string>
+
+    <!-- Geçişler -->
+    <string name="transition_none">Geçişi kaldır</string>
+    <string name="group_basic">Temel</string>
+    <string name="group_slide">Kaydır</string>
+    <string name="group_push">İt</string>
+    <string name="group_wipe">Sil</string>
+    <string name="group_shape">Şekil</string>
+    <string name="group_motion">Hareket</string>
+    <string name="group_effect">Efekt</string>
+    <string name="direction_left">Sol</string>
+    <string name="direction_right">Sağ</string>
+    <string name="direction_up">Yukarı</string>
+    <string name="direction_down">Aşağı</string>
+    <string name="direction_diagonal">Çapraz</string>
+    <string name="transition_crossfade">Çapraz geçiş</string>
+    <string name="transition_fade_black">Siyah üzerinden</string>
+    <string name="transition_fade_white">Beyaz üzerinden</string>
+    <string name="transition_circle_open">Daire aç</string>
+    <string name="transition_circle_close">Daire kapa</string>
+    <string name="transition_clock">Saat</string>
+    <string name="transition_blinds">Jaluzi</string>
+    <string name="transition_doors">Kapı</string>
+    <string name="transition_checker">Dama</string>
+    <string name="transition_zoom_in">Yakınlaş</string>
+    <string name="transition_zoom_out">Uzaklaş</string>
+    <string name="transition_spin">Döndür</string>
+    <string name="transition_whip_left">Kamçı sola</string>
+    <string name="transition_whip_right">Kamçı sağa</string>
+    <string name="transition_blur">Bulanık</string>
+    <string name="transition_pixelate">Piksel</string>
+    <string name="transition_glitch">Parazit</string>
+    <string name="transition_flash">Parlama</string>
+    <string name="transition_ripple">Dalga</string>
+
+    <plurals name="frames">
+        <item quantity="one">%1$d kare</item>
+        <item quantity="other">%1$d kare</item>
+    </plurals>
+    <plurals name="timeline_layers">
+        <item quantity="one">Zaman çizelgesi, %1$d katman</item>
+        <item quantity="other">Zaman çizelgesi, %1$d katman</item>
+    </plurals>
+    <plurals name="media_failed">
+        <item quantity="one">%1$d dosya açılamadı</item>
+        <item quantity="other">%1$d dosya açılamadı</item>
+    </plurals>
+</resources>

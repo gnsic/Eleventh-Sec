@@ -158,13 +158,15 @@ data class Project(
     }
 }
 
-val Clip.assetId: Long?
-    get() = when (val c = content) {
-        is VideoContent -> c.assetId
-        is ImageContent -> c.assetId
-        is AudioContent -> c.assetId
+val Content.assetId: Long?
+    get() = when (this) {
+        is VideoContent -> assetId
+        is ImageContent -> assetId
+        is AudioContent -> assetId
         is TextContent -> null
     }
+
+val Clip.assetId: Long? get() = content.assetId
 
 /** Dosyanın proje karesi cinsinden uzunluğu: video en yakına, ses (kuyruğu kesilmesin diye) yukarı yuvarlanır. */
 fun Asset.frames(rate: FrameRate): Int {

@@ -4,10 +4,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gnsic.eleventhsec.TestMedia
 import com.gnsic.eleventhsec.core.edit.insertMedia
+import com.gnsic.eleventhsec.core.edit.relink
 import com.gnsic.eleventhsec.core.edit.rippleDelete
 import com.gnsic.eleventhsec.core.edit.setSpeed
 import com.gnsic.eleventhsec.core.edit.setTransition
 import com.gnsic.eleventhsec.core.edit.split
+import com.gnsic.eleventhsec.core.edit.trimEnd
 import com.gnsic.eleventhsec.core.edit.trimStart
 import com.gnsic.eleventhsec.core.model.Clip
 import com.gnsic.eleventhsec.core.model.Project
@@ -181,5 +183,24 @@ class VideoFramesTest {
             assertNull(frames.image(shot, plan.single().clips.single()))
         }
         assertEquals(setOf(p.assets.keys.single()), frames.broken)
+    }
+
+    /** Yeniden bağlanan dosya kimliğini korur; eskisinin çözücüsü ve saklı kareleri kullanılmamalı. */
+    @Test
+    fun relinkedFileReplacesTheOldOne() {
+        val old = project("n30.mp4").let { it.trimEnd(it.all.single().id, 60) }
+        val new = old.relink(old.assets.keys.single(), MediaProbe.probe(context, TestMedia.uri("n60.mp4"))!!)!!
+        assertEquals(listOf(10), numbers(old, 10, browsing = true).values.toList())
+        assertEquals("60 fps dosyanın 10. proje karesi", listOf(20), numbers(new, 10, browsing = true).values.toList())
+        assertEquals("geri alınınca eski dosya", listOf(10), numbers(old, 10, browsing = true).values.toList())
+    }
+
+    @Test
+    fun relinkingRecoversFromABrokenFile() {
+        val good = project("n30.mp4")
+        val lost = good.copy(assets = good.assets.mapValues { it.value.copy(uri = "file:///yok.mp4") })
+        frames.await(frames.request(lost, FramePlanner.plan(lost, 5), 1f), 10_000)
+        assertEquals(1, frames.broken.size)
+        assertEquals(listOf(5), numbers(good, 5).values.toList())
     }
 }

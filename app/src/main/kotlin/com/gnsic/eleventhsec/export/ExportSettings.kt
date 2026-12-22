@@ -5,6 +5,7 @@ import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import com.gnsic.eleventhsec.core.model.Project
 import com.gnsic.eleventhsec.core.time.FrameRate
 import kotlin.math.pow
 
@@ -27,7 +28,15 @@ enum class ExportQuality(private val bits: Double) {
 }
 
 data class ExportSettings(val codec: ExportCodec = ExportCodec.H264, val quality: ExportQuality = ExportQuality.MEDIUM) {
+    /** Çıkacak dosyanın yaklaşık boyutu, bayt. */
+    fun estimate(project: Project): Long {
+        val video = quality.bitrate(project.width, project.height, project.frameRate, codec)
+        return (video.toLong() + AUDIO_BITRATE) / 8 * project.duration / project.frameRate.fps
+    }
+
     companion object {
+        const val AUDIO_BITRATE = 192_000
+
         fun isSupported(codec: ExportCodec, width: Int, height: Int): Boolean =
             VideoEncoderChoice.find(codec, width, height, null) != null
     }

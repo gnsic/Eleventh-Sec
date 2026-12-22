@@ -4,6 +4,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gnsic.eleventhsec.TestMedia
@@ -195,6 +197,31 @@ class ExporterTest {
             } catch (_: ExportCancelled) {
             }
         }
+    }
+
+    private fun failure(name: String, flags: Int, leastSpace: Long? = null): ExportException {
+        val p = project("n30.mp4").let { it.trimEnd(it.all[0].id, 10) }
+        val out = File(context.getExternalFilesDir(null), name).also(File::delete)
+        val fd = Os.open(out.path, OsConstants.O_RDWR or OsConstants.O_CREAT or flags, 384)
+        try {
+            Exporter(context, p, ExportSettings(), fd, leastSpace = leastSpace ?: Exporter.LEAST_SPACE).run {}
+        } catch (e: ExportException) {
+            return e
+        } finally {
+            Os.close(fd)
+        }
+        throw AssertionError("başarılı sayıldı")
+    }
+
+    /** Sona eklenerek açılan dosyada yazıcının başa dönüp düzelttikleri yerine oturmaz; hata da bildirmez. */
+    @Test
+    fun aBrokenFileIsNeverCalledFinished() {
+        assertEquals(ExportFailure.OTHER, failure("broken.mp4", OsConstants.O_APPEND).reason)
+    }
+
+    @Test
+    fun exportStopsBeforeTheDiskIsFull() {
+        assertEquals(ExportFailure.NO_SPACE, failure("full.mp4", 0, leastSpace = Long.MAX_VALUE).reason)
     }
 
     @Test

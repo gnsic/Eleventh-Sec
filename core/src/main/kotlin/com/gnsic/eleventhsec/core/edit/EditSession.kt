@@ -17,6 +17,7 @@ sealed interface Selection {
  */
 class EditSession(project: Project, private val onChange: () -> Unit) {
     private val history = History(project)
+    private var dragOwner: Any? = null
 
     var project = project
         private set
@@ -50,10 +51,18 @@ class EditSession(project: Project, private val onChange: () -> Unit) {
         return true
     }
 
-    /** Süren hareketin yeni hali. [change] her seferinde hareketin başındaki projeye uygulanır. */
-    fun drag(change: (Project) -> Project) = show(change(history.current), selection)
+    /**
+     * Süren hareketin yeni hali. [change] her seferinde hareketin başındaki projeye uygulanır.
+     * [owner] değişirse (metin yazarken sürgüye dokunmak gibi) önceki hareket önce tamamlanır.
+     */
+    fun drag(owner: Any, change: (Project) -> Project) {
+        if (owner !== dragOwner) finishDrag()
+        dragOwner = owner
+        show(change(history.current), selection)
+    }
 
     fun finishDrag() {
+        dragOwner = null
         if (!isDragging) return
         history.commit(project)
         project = history.current
@@ -73,7 +82,10 @@ class EditSession(project: Project, private val onChange: () -> Unit) {
         show(history.redo(), selection)
     }
 
-    fun select(selection: Selection) = show(project, selection)
+    fun select(selection: Selection) {
+        if (selection != this.selection) finishDrag()
+        show(project, selection)
+    }
 
     private fun show(next: Project, wanted: Selection) {
         val valid = if (next.has(wanted)) wanted else Selection.None

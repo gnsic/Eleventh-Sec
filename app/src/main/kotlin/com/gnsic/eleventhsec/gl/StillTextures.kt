@@ -34,9 +34,10 @@ class StillTextures(
 
     private class Loaded(val asset: Asset, val divisor: Int, val bitmap: Bitmap?)
 
+    /** Anahtar görselde [Asset], metinde [TextContent]. Yeniden bağlanan görsel kimliğini korur ama dosyası değişir. */
     private val stills = HashMap<Any, Still>()
-    private val loading = HashSet<Long>()
-    private val missing = HashSet<Long>()
+    private val loading = HashSet<Asset>()
+    private val missing = HashSet<Asset>()
     private val loaded = ConcurrentLinkedQueue<Loaded>()
     private var clock = 0L
 
@@ -46,20 +47,20 @@ class StillTextures(
     /** [scale]: bir proje pikselinin çıktıda kapladığı piksel. Görsel yoksa ya da henüz yüklenmediyse null. */
     fun image(asset: Asset, scale: Float): GlImage? {
         collect()
-        if (asset.id in missing) return null
+        if (asset in missing) return null
         val divisor = divisor(asset, asset.fitted(canvasWidth, canvasHeight).width * scale)
-        val still = stills[asset.id]
+        val still = stills[asset]
         if (still == null || still.detail > divisor) {
             if (loader == null) {
                 store(Loaded(asset, divisor, decode(asset, divisor)))
-            } else if (loading.add(asset.id)) {
+            } else if (loading.add(asset)) {
                 loader.execute {
                     if (!closed) loaded += Loaded(asset, divisor, decode(asset, divisor))
                     if (!closed) onLoaded()
                 }
             }
         }
-        return stills[asset.id]?.touch()
+        return stills[asset]?.touch()
     }
 
     fun text(content: TextContent, scale: Float): GlImage? {
@@ -99,14 +100,14 @@ class StillTextures(
     }
 
     private fun store(result: Loaded) {
-        loading -= result.asset.id
+        loading -= result.asset
         val bitmap = result.bitmap
         if (bitmap == null) {
-            missing += result.asset.id
+            missing += result.asset
             return
         }
         val size = result.asset.fitted(canvasWidth, canvasHeight)
-        put(result.asset.id, bitmap, size.width, size.height, result.divisor.toFloat())
+        put(result.asset, bitmap, size.width, size.height, result.divisor.toFloat())
     }
 
     private fun put(key: Any, bitmap: Bitmap, width: Float, height: Float, detail: Float) {

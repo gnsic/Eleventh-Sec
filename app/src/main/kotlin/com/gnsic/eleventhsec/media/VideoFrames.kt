@@ -50,10 +50,10 @@ class VideoFrames(
     internal class Slot(val decoder: VideoDecoder) {
         var request: VideoDecoder.Request? = null
         var usedAt = 0L
-        val assetId get() = decoder.asset.id
+        val asset get() = decoder.asset
     }
 
-    internal class Cached(val assetId: Long, val frame: VideoDecoder.Frame, val target: RenderTarget) {
+    internal class Cached(val asset: Asset, val frame: VideoDecoder.Frame, val target: RenderTarget) {
         var usedAt = 0L
         val bytes get() = target.width.toLong() * target.height * 4
     }
@@ -71,7 +71,9 @@ class VideoFrames(
     private val slots = ArrayList<Slot>()
     private val reserved = HashMap<Long, Slot>()
     private val cache = ArrayList<Cached>()
-    private val failures = HashMap<Long, Int>()
+
+    // Yeniden bağlanan medya kimliğini korur; bu yüzden bütün eşleştirmeler kimliğe değil dosyaya göredir.
+    private val failures = HashMap<Asset, Int>()
     private var clock = 0L
     private var coldStarts = 0
     private var decodes = 0
@@ -84,7 +86,9 @@ class VideoFrames(
     val stats get() = Stats(slots.size, coldStarts, decodes, cacheHits)
 
     /** Açılamayan ya da çözülemeyen dosyaların kimlikleri. */
-    val broken: Set<Long> get() = failures.filterValues { it >= MAX_FAILURES }.keys
+    val broken: Set<Long> get() = failures.keys.filter(::isBroken).mapTo(HashSet()) { it.id }
+
+    private fun isBroken(asset: Asset): Boolean = (failures[asset] ?: 0) >= MAX_FAILURES
 
     /**
      * [plan] karesindeki videoları ister, beklemez. [pixelScale] bir proje pikselinin çıktıda kapladığı
@@ -96,7 +100,7 @@ class VideoFrames(
         for (layer in plan) for (clip in layer.clips) need(project, clip, pixelScale)?.let(needs::add)
         val open = needs.filter { need ->
             if (browsing) need.cached = cached(need)
-            need.cached == null && need.asset.id !in broken
+            need.cached == null && !isBroken(need.asset)
         }
         assign(open, browsing)
         closeIdle()
@@ -114,14 +118,14 @@ class VideoFrames(
         val free = slots.toMutableSet()
         val waiting = ArrayList<Need>()
         // Aynı dosyanın aynı karesini gösteren klipler tek çözücüyü paylaşır.
-        val twins = needs.groupBy { it.asset.id to it.target }.values
+        val twins = needs.groupBy { it.asset to it.target }.values
         for (need in twins.map { it.first() }) {
-            val near = free.filter { it.assetId == need.asset.id }.minByOrNull { distance(it, need.target) }
+            val near = free.filter { it.asset == need.asset }.minByOrNull { distance(it, need.target) }
             if (near != null && distance(near, need.target) < NEAR_US) take(need, near, free, 0) else waiting += need
         }
         for (need in waiting) {
             coldStarts++
-            val idle = free.filter { it.assetId == need.asset.id }
+            val idle = free.filter { it.asset == need.asset }
             val slot = idle.firstOrNull { it !in reserved.values } ?: idle.firstOrNull() ?: open(need.asset, free)
             take(need, slot, free, if (browsing) history(slot, need) else 0)
         }
@@ -167,7 +171,7 @@ class VideoFrames(
         if (slots.size >= MAX_OPEN) {
             free.filter { it !in reserved.values }.minByOrNull { it.usedAt }?.let(::close)
         }
-        val software = (failures[asset.id] ?: 0) > 0
+        val software = (failures[asset] ?: 0) > 0
         val decoder = VideoDecoder(context, asset, realtime, arrivalHandler, software) {
             lock.withLock {
                 changes++
@@ -195,9 +199,9 @@ class VideoFrames(
         for (clip in upcoming) {
             if (clip.clipId in reserved) continue
             val need = need(project, clip, 1f) ?: continue
-            if (need.asset.id in broken) continue
+            if (isBroken(need.asset)) continue
             val free = slots.filterTo(HashSet()) { it.usedAt < clock && it !in reserved.values }
-            val slot = free.firstOrNull { it.assetId == need.asset.id } ?: open(need.asset, free)
+            val slot = free.firstOrNull { it.asset == need.asset } ?: open(need.asset, free)
             ask(slot, need.target, 0)
             reserved[clip.clipId] = slot
         }
@@ -225,10 +229,10 @@ class VideoFrames(
         if (slot in slots) {
             close(slot)
             val permanent = failure is IOException || failure is SecurityException
-            failures[need.asset.id] = if (permanent) MAX_FAILURES else (failures[need.asset.id] ?: 0) + 1
+            failures[need.asset] = if (permanent) MAX_FAILURES else (failures[need.asset] ?: 0) + 1
         }
         need.slot = null
-        if (need.asset.id !in broken) assign(listOf(need), browsing = false)
+        if (!isBroken(need.asset)) assign(listOf(need), browsing = false)
     }
 
     /** [shot] hazır olana kadar en çok [timeoutMs] bekler. */
@@ -260,7 +264,7 @@ class VideoFrames(
     private fun fits(need: Need) = need.width.toLong() * need.height * 4 * (HISTORY + 4) <= cacheBytes
 
     private fun cached(need: Need): Cached? = cache.firstOrNull {
-        it.assetId == need.asset.id && need.target in it.frame && it.target.width >= need.width * 9 / 10
+        it.asset == need.asset && need.target in it.frame && it.target.width >= need.width * 9 / 10
     }?.also {
         it.usedAt = clock
         cacheHits++
@@ -268,7 +272,7 @@ class VideoFrames(
 
     private fun store(need: Need, slot: Slot, frame: VideoDecoder.Frame) {
         if (!fits(need)) return
-        val old = cache.firstOrNull { it.assetId == need.asset.id && it.frame.pts == frame.pts }
+        val old = cache.firstOrNull { it.asset == need.asset && it.frame.pts == frame.pts }
         if (old != null && old.target.width >= need.width) return
         val bytes = need.width.toLong() * need.height * 4
         var spare: RenderTarget? = null
@@ -281,12 +285,12 @@ class VideoFrames(
         while (cache.isNotEmpty() && cache.sumOf { it.bytes } + bytes > cacheBytes) drop(cache.minBy { it.usedAt })
         val target = spare ?: RenderTarget(need.width, need.height)
         compositor.copy(slot.decoder.image(1f, 1f)!!, target)
-        cache += Cached(need.asset.id, frame, target).also { it.usedAt = clock }
+        cache += Cached(need.asset, frame, target).also { it.usedAt = clock }
     }
 
     /** [assetId] dosyasında [us] anında ya da sonrasında bilinen ilk anahtar kare, µs. */
     fun syncAfter(assetId: Long, us: Long): Long? =
-        slots.filter { it.assetId == assetId }.mapNotNull { it.decoder.syncAfter(us) }.minOrNull()
+        slots.filter { it.asset.id == assetId }.mapNotNull { it.decoder.syncAfter(us) }.minOrNull()
 
     /** Uygulama arka plana geçerken donanımı ve belleği bırakır; sonraki istekte yeniden açılır. */
     fun releaseAll() {

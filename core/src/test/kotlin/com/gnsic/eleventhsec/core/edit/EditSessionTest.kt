@@ -37,9 +37,9 @@ class EditSessionTest {
 
     @Test
     fun `surukleme tek adimdir ve hep basindaki projeye uygulanir`() {
-        for (x in 1..50) session.drag { it.setProperty(first, Property.X, x * 10f, 0) }
+        for (x in 1..50) session.drag(this) { it.setProperty(first, Property.X, x * 10f, 0) }
         assertEquals(500f, session.project.findClip(first)!![Property.X].value)
-        repeat(3) { session.drag { it.insertText(TextContent("a"), 0, null).project } }
+        repeat(3) { session.drag(this) { it.insertText(TextContent("a"), 0, null).project } }
         assertEquals("her adım baştaki projeye uygulanır", 3, session.project.clips.size)
         assertEquals(0f, session.project.findClip(first)!![Property.X].value)
         assertTrue(session.isDragging)
@@ -52,21 +52,48 @@ class EditSessionTest {
 
     @Test
     fun `yarim surukleme yeni duzenlemeden once kaydedilir ya da iptal edilir`() {
-        session.drag { it.trimEnd(second, 500) }
+        session.drag(this) { it.trimEnd(second, 500) }
         session.edit { it.delete(first) }
         session.undo()
         assertEquals(500, session.project.duration)
         session.undo()
         assertSame(start, session.project)
 
-        session.drag { it.trimEnd(second, 450) }
+        session.drag(this) { it.trimEnd(second, 450) }
         session.cancelDrag()
         assertSame(start, session.project)
         assertFalse(session.canUndo)
 
-        session.drag { it.trimEnd(second, 450) }
+        session.drag(this) { it.trimEnd(second, 450) }
         session.undo()
         assertSame("geri al, süren hareketi de geri alır", start, session.project)
+    }
+
+    @Test
+    fun `baska bir hareket baslayinca onceki kaybolmaz`() {
+        val typing = Any()
+        val slider = Any()
+        session.drag(typing) { it.trimEnd(second, 500) }
+        session.drag(slider) { it.setProperty(first, Property.X, 5f, 0) }
+        session.drag(slider) { it.setProperty(first, Property.X, 9f, 0) }
+        assertEquals("ilk hareketin sonucu durur", 500, session.project.duration)
+        assertEquals(9f, session.project.findClip(first)!![Property.X].value)
+        session.undo()
+        assertEquals(500, session.project.duration)
+        assertEquals(0f, session.project.findClip(first)!![Property.X].value)
+        session.undo()
+        assertSame(start, session.project)
+    }
+
+    @Test
+    fun `baska bir sey secilince suren hareket tamamlanir`() {
+        val typing = Any()
+        session.select(Selection.OfClip(first))
+        session.drag(typing) { it.setProperty(first, Property.X, 5f, 0) }
+        session.select(Selection.OfClip(second))
+        assertFalse(session.isDragging)
+        session.drag(typing) { it.setProperty(second, Property.X, 7f, 0) }
+        assertEquals("önceki klibe yapılan durur", 5f, session.project.findClip(first)!![Property.X].value)
     }
 
     @Test

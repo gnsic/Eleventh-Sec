@@ -8,8 +8,10 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.opengl.EGLSurface
+import android.system.Os
 import com.gnsic.eleventhsec.core.audio.Mixer
 import com.gnsic.eleventhsec.core.audio.SourceReader
+import com.gnsic.eleventhsec.core.io.isWholeMp4
 import com.gnsic.eleventhsec.core.model.Asset
 import com.gnsic.eleventhsec.core.model.AssetKind
 import com.gnsic.eleventhsec.core.model.Project
@@ -27,7 +29,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
-enum class ExportFailure { EMPTY_PROJECT, NO_ENCODER, MEDIA_UNAVAILABLE, OTHER }
+enum class ExportFailure { EMPTY_PROJECT, NO_ENCODER, MEDIA_UNAVAILABLE, NO_SPACE, TIME_LIMIT, OTHER }
 
 class ExportException(val reason: ExportFailure, val detail: String = "", cause: Throwable? = null) :
     Exception("$reason $detail", cause)
@@ -48,6 +50,8 @@ class Exporter(
     private val output: FileDescriptor,
     /** Test için: kareyi yan yatırarak kaydetmeyi zorlar ya da engeller. */
     private val rotate: Boolean? = null,
+    /** Diskte bundan az yer kalınca durulur, bayt. */
+    private val leastSpace: Long = LEAST_SPACE,
 ) {
     private val rate = project.frameRate
     private val frames = project.duration
@@ -70,6 +74,7 @@ class Exporter(
 
     /** Bitene kadar bekler. [onProgress] 0..1 arası ilerlemeyi bu iş parçacığında bildirir. */
     fun run(onProgress: (Float) -> Unit): ExportResult {
+        if (cancelled) throw ExportCancelled()
         if (frames == 0) throw ExportException(ExportFailure.EMPTY_PROJECT)
         project.assets.values.firstOrNull { !isReadable(it) }?.let { throw unavailable(it) }
         val choice = VideoEncoderChoice.find(settings.codec, project.width, project.height, rotate)
@@ -88,6 +93,7 @@ class Exporter(
             if (cancelled) throw ExportCancelled()
             failure.get()?.let { throw it as? ExportException ?: ExportException(ExportFailure.OTHER, it.message.orEmpty(), it) }
             muxer.finish()
+            if (!isWhole()) throw ExportException(ExportFailure.OTHER, "MP4")
             return ExportResult(frames, frames - written)
         } catch (e: IllegalStateException) {
             throw ExportException(ExportFailure.OTHER, e.message.orEmpty(), e)
@@ -99,6 +105,17 @@ class Exporter(
     private fun isReadable(asset: Asset): Boolean = MediaProbe.probe(context, Uri.parse(asset.uri)) != null
 
     private fun unavailable(asset: Asset) = ExportException(ExportFailure.MEDIA_UNAVAILABLE, asset.name)
+
+    /** Android 10'un yazıcısı diske sığmayan veriyi hata bildirmeden atar; bu yüzden disk dolmadan durulur... */
+    private fun checkSpace() {
+        val disk = Os.fstatvfs(output)
+        if (disk.f_bavail * disk.f_frsize < leastSpace) throw ExportException(ExportFailure.NO_SPACE)
+    }
+
+    /** ...ve biten dosyaya güvenmeden önce bakılır. */
+    private fun isWhole(): Boolean = isWholeMp4(Os.fstat(output).st_size) { position, into ->
+        Os.pread(output, into, 0, into.size, position)
+    }
 
     private fun worker(name: String, work: () -> Unit) = thread(name = name) {
         try {
@@ -146,6 +163,7 @@ class Exporter(
         FrameRenderer(context, width, height, realtime = false).use { renderer ->
             val upright = if (rotated) RenderTarget(width, height) else null
             for (frame in 0 until frames) {
+                if (frame % rate.fps == 0) checkSpace()
                 renderer.videos.anticipate(project, frame, rate.fps)
                 val prepared = renderer.prepare(project, frame, 1f)
                 await(renderer, prepared)
@@ -242,7 +260,7 @@ class Exporter(
         val mime = MediaFormat.MIMETYPE_AUDIO_AAC
         val format = MediaFormat.createAudioFormat(mime, SAMPLE_RATE, 2)
         format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-        format.setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, ExportSettings.AUDIO_BITRATE)
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, PACKET * 4)
         // Yazılım AAC kodlayıcısı bütün telefonlarda aynı davranır; ses için donanımın kazancı yok.
         val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { info ->
@@ -259,14 +277,15 @@ class Exporter(
         for (sample in samples) putShort((sample * 32767f).roundToInt().toShort())
     }
 
-    private companion object {
+    companion object {
+        const val LEAST_SPACE = 32L shl 20
+
         /** Bir AAC paketindeki örnek sayısı. */
-        const val PACKET = 1024
+        private const val PACKET = 1024
 
         /** Android'in yazılım AAC-LC kodlayıcısının gecikmesi; API 29 ve 35'te uçtan uca testle ölçülür. */
-        const val ENCODER_DELAY = 2048
-        const val AUDIO_BITRATE = 192_000
-        const val FRAME_TIMEOUT_NS = 20_000_000_000L
+        private const val ENCODER_DELAY = 2048
+        private const val FRAME_TIMEOUT_NS = 20_000_000_000L
     }
 }
 

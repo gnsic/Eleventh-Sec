@@ -1,6 +1,8 @@
 package com.gnsic.eleventhsec.gl
 
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gnsic.eleventhsec.TestMedia
@@ -14,6 +16,7 @@ import com.gnsic.eleventhsec.core.model.TransitionType
 import com.gnsic.eleventhsec.core.plan.ClipPlan
 import com.gnsic.eleventhsec.core.plan.LayerPlan
 import com.gnsic.eleventhsec.core.plan.TransitionPlan
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -82,6 +85,22 @@ class CompositorTest {
             // Renk sınırındaki tek piksel dışında hiçbir piksel karışmamalı.
             screen.assertPixel(x, y, expected, 0)
         }
+    }
+
+    /** Yeniden bağlanan görsel kimliğini korur; eski dosyanın dokusu kalmamalı. */
+    @Test
+    fun relinkedImageReplacesTheOldOne() {
+        val file = File(context.cacheDir, "mor.png")
+        val purple = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.MAGENTA) }
+        file.outputStream().use { purple.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        fun corner(asset: Asset): Int {
+            compositor.draw(listOf(clip()), W, H, screen.target.framebuffer, 160, 90) { stills.image(asset, 1f) }
+            return screen.read().pixel(10, 10)
+        }
+        assertEquals(Color.RED, corner(quad))
+        assertEquals(Color.MAGENTA, corner(quad.copy(uri = Uri.fromFile(file).toString())))
+        assertEquals("kayıp dosya", Color.BLACK, corner(quad.copy(uri = "file:///yok.png")))
+        assertEquals("geri alınınca eski dosya", Color.RED, corner(quad))
     }
 
     @Test
