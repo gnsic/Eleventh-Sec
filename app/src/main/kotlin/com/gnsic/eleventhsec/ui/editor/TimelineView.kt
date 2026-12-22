@@ -156,6 +156,7 @@ class TimelineView(context: Context, private var project: Project, private val l
         geometry.width = w.toFloat()
         geometry.height = h.toFloat()
         geometry.clampScroll(project.layers.size)
+        media.reserve((w / narrow + 1) * (h / metrics.row.toInt() + 2))
     }
 
     // --- dokunma ------------------------------------------------------------
@@ -417,6 +418,9 @@ class TimelineView(context: Context, private var project: Project, private val l
     private val picture = Paint(Paint.FILTER_BITMAP_FLAG)
     private val box = RectF()
     private val target = RectF()
+
+    /** Bundan dar klipte içerik seçilmez, düz renk çizilir: uzaktan bakılan projede yüzlerce küçük resim üretilmez. */
+    private val narrow = dp(16)
     private val diamond = Path()
     private val ticks = FloatArray(4 * 512)
     private val bars = FloatArray(4 * 2048)
@@ -483,6 +487,10 @@ class TimelineView(context: Context, private var project: Project, private val l
             is AudioContent -> AUDIO
         }
         fill.alpha = if (faded) 110 else 255
+        if (box.width() < narrow) {
+            canvas.drawRect(maxOf(box.left, metrics.header), box.top, box.right, box.bottom, fill)
+            return
+        }
         canvas.save()
         canvas.clipRect(maxOf(box.left, metrics.header), box.top, minOf(box.right, width.toFloat()), box.bottom)
         canvas.drawRect(box, fill)

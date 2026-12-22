@@ -59,6 +59,12 @@ class TimelineMedia(private val context: Context, private val thumbHeight: Int, 
         worker("timeline-waves", waveQueue, ::makeWave)
     }
 
+    /**
+     * Ekranda aynı anda en çok [count] küçük resim görünebiliyor; hepsi bellekte durabilmeli. Yoksa biri
+     * üretilirken görünen bir başkası atılır ve iş, uygulama boştayken de bitmez.
+     */
+    fun reserve(count: Int) = thumbs.resize(maxOf(THUMB_BYTES, count * thumbHeight * thumbHeight * WIDEST_BYTES))
+
     /** Videonun [second] saniyesine en yakın kare; görselde [second] 0 olmalı. */
     fun thumbnail(asset: Asset, second: Int): Bitmap? {
         val key = ThumbKey(asset, second)
@@ -104,11 +110,19 @@ class TimelineMedia(private val context: Context, private val thumbHeight: Int, 
 
     private fun makeThumb(key: ThumbKey) {
         val cached = File(folder, "${key.asset.fingerprint()}/${key.second}.jpg")
-        val bitmap = BitmapFactory.decodeFile(cached.path) ?: extract(key).also { bitmap ->
-            cached.parentFile!!.mkdirs()
-            cached.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }
-        }
+        val bitmap = BitmapFactory.decodeFile(cached.path) ?: extract(key).also { store(it, cached) }
         publish { thumbs.put(key, bitmap) }
+    }
+
+    /** Yer yoksa küçük resim yalnızca bellekte kalır; yarım dosya bırakılmaz. */
+    private fun store(bitmap: Bitmap, file: File) {
+        file.parentFile!!.mkdirs()
+        val written = try {
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        } catch (_: IOException) {
+            false
+        }
+        if (!written) file.delete()
     }
 
     private fun extract(key: ThumbKey): Bitmap {
@@ -156,13 +170,13 @@ class TimelineMedia(private val context: Context, private val thumbHeight: Int, 
             }
         }
         val bytes = builder.toByteArray()
+        val peaks = Peaks(bytes)
+        publish { waves[asset] = peaks }
         cached.parentFile!!.mkdirs()
         // Yarım dosya kalmasın diye önce geçici ada yazılır.
         val temp = File(cached.path + ".tmp")
         temp.writeBytes(bytes)
         temp.renameTo(cached)
-        val peaks = Peaks(bytes)
-        publish { waves[asset] = peaks }
     }
 
     private fun Asset.fingerprint(): String =
@@ -176,6 +190,9 @@ class TimelineMedia(private val context: Context, private val thumbHeight: Int, 
 
     private companion object {
         const val THUMB_BYTES = 24 shl 20
+
+        /** Piksel başına 4 bayt; en geniş küçük resmin eni boyunun 2,5 katı sayılır. */
+        const val WIDEST_BYTES = 10
         const val MAX_QUEUE = 200
         const val SHOW_EVERY_NS = 500_000_000L
     }
