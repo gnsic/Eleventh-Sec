@@ -2,35 +2,12 @@ package com.gnsic.eleventhsec.media
 
 import android.content.Context
 import android.graphics.ImageDecoder
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.gnsic.eleventhsec.core.model.Asset
 import com.gnsic.eleventhsec.core.model.AssetKind
 import java.io.IOException
-
-/** Dosyadaki ilk [prefix] ("video/" ya da "audio/") izinin sırası, yoksa -1. */
-internal fun MediaExtractor.findTrack(prefix: String): Int =
-    (0 until trackCount).firstOrNull { getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith(prefix) } ?: -1
-
-/** [uri] dosyasını açar ve [prefix] izini seçer; iz yoksa [IOException] fırlatır. */
-internal fun openTrack(context: Context, uri: Uri, prefix: String): Pair<MediaExtractor, MediaFormat> {
-    val extractor = MediaExtractor()
-    try {
-        extractor.setDataSource(context, uri, null)
-        val track = extractor.findTrack(prefix)
-        if (track < 0) throw IOException("$prefix izi yok")
-        extractor.selectTrack(track)
-        return extractor to extractor.getTrackFormat(track)
-    } catch (e: Exception) {
-        extractor.release()
-        throw e
-    }
-}
-
-internal fun MediaFormat.int(key: String, default: Int = 0): Int = if (containsKey(key)) getInteger(key) else default
-internal fun MediaFormat.long(key: String, default: Long = 0): Long = if (containsKey(key)) getLong(key) else default
 
 /** Seçilen dosyanın türünü, boyutunu, süresini ve kare süresini okur. */
 object MediaProbe {
@@ -51,44 +28,34 @@ object MediaProbe {
         return null
     }
 
-    private fun timed(context: Context, uri: Uri, blank: Asset): Asset? {
-        val extractor = MediaExtractor()
-        try {
-            extractor.setDataSource(context, uri, null)
-            val audio = extractor.findTrack("audio/")
-            val video = extractor.findTrack("video/")
-            if (video < 0) {
-                if (audio < 0) return null
-                val duration = extractor.getTrackFormat(audio).long(MediaFormat.KEY_DURATION)
-                return blank.copy(kind = AssetKind.AUDIO, durationUs = duration, hasAudio = true).takeIf { duration > 0 }
+    private fun timed(context: Context, uri: Uri, blank: Asset): Asset? =
+        MediaTrack.open(context, uri, MediaTrack.VIDEO, MediaTrack.AUDIO).use { track ->
+            val format = track.format
+            if (track.durationUs <= 0) return null
+            if (format.getString(MediaFormat.KEY_MIME)!!.startsWith(MediaTrack.AUDIO)) {
+                return blank.copy(kind = AssetKind.AUDIO, durationUs = track.durationUs, hasAudio = true)
             }
-            val format = extractor.getTrackFormat(video)
             val rotation = Math.floorMod(format.int(MediaFormat.KEY_ROTATION), 360)
             val width = format.int(MediaFormat.KEY_WIDTH)
             val height = format.int(MediaFormat.KEY_HEIGHT)
-            val duration = format.long(MediaFormat.KEY_DURATION)
-            if (width <= 0 || height <= 0 || duration <= 0) return null
-            extractor.selectTrack(video)
-            return blank.copy(
+            if (width <= 0 || height <= 0) return null
+            blank.copy(
                 kind = AssetKind.VIDEO,
-                durationUs = duration,
+                durationUs = track.durationUs,
                 width = if (rotation % 180 == 0) width else height,
                 height = if (rotation % 180 == 0) height else width,
                 rotation = rotation,
-                hasAudio = audio >= 0,
-                frameDurationUs = frameDuration(extractor),
+                hasAudio = track.fileHas(MediaTrack.AUDIO),
+                frameDurationUs = frameDuration(track),
             )
-        } finally {
-            extractor.release()
         }
-    }
 
     /** İlk karelerin gerçek zaman damgalarından ortanca aralık; üstbilgideki hız sık sık yuvarlanmıştır. */
-    private fun frameDuration(extractor: MediaExtractor): Long {
+    private fun frameDuration(track: MediaTrack): Long {
         val times = ArrayList<Long>(SAMPLES)
-        while (times.size < SAMPLES && extractor.sampleTime >= 0) {
-            times += extractor.sampleTime
-            if (!extractor.advance()) break
+        while (times.size < SAMPLES && !track.ended) {
+            times += track.timeUs
+            track.advance()
         }
         val gaps = times.sorted().zipWithNext { a, b -> b - a }.filter { it > 0 }.sorted()
         return if (gaps.isEmpty()) 0 else gaps[gaps.size / 2]

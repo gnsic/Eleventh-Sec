@@ -32,11 +32,12 @@ def ffmpeg(*args, stdin=None):
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *map(str, args)], input=stdin, check=True)
 
 
-def beeps(path, seconds, rate, channels):
+def sound(path, seconds, rate, channels, audible):
+    """1 kHz sinüs; [audible] olmayan anlarda sessizlik."""
     samples = bytearray()
     for i in range(int(seconds * rate)):
         t = i / rate
-        value = math.sin(2 * math.pi * 1000 * t) * 0.5 if t >= 1 and t % 1 < 0.05 else 0
+        value = math.sin(2 * math.pi * 1000 * t) * 0.5 if audible(t) else 0
         samples += struct.pack("<h", round(value * 32767)) * channels
     ffmpeg("-f", "s16le", "-ar", rate, "-ac", channels, "-i", "-", path, stdin=bytes(samples))
 
@@ -55,9 +56,14 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     x264 = ["-c:v", "libx264", "-preset", "veryslow", "-crf", "20", "-bf", "3"]
     with tempfile.TemporaryDirectory() as tmp:
-        stereo, mono = f"{tmp}/s.wav", f"{tmp}/m.wav"
-        beeps(stereo, 8, 48000, 2)
-        beeps(mono, 5, 44100, 1)
+        stereo, mono, tone = f"{tmp}/s.wav", f"{tmp}/m.wav", f"{tmp}/t.wav"
+
+        def beep(t):
+            return t >= 1 and t % 1 < 0.05
+
+        sound(stereo, 8, 48000, 2, beep)
+        sound(mono, 5, 44100, 1, beep)
+        sound(tone, 1, 48000, 1, lambda t: True)
         # Telefon videosuna benzer: sabit 30 fps, saniyede bir anahtar kare, B kareleri, sesli.
         video("n30.mp4", 240, "30", [*x264, "-g", "30"], audio=stereo)
         # Tek anahtar kareli, uzun GOP'lu 29,97.
@@ -66,12 +72,18 @@ def main():
         video("n24.mp4", 120, "24", ["-c:v", "libx265", "-preset", "slow", "-crf", "20", "-tag:v", "hvc1", "-x265-params",
                                      "keyint=24:min-keyint=24:open-gop=1:bframes=4:log-level=error"])
         video("n60.mp4", 300, "60", [*x264, "-g", "60"], audio=mono)
-        # Değişken kare hızı: zaman damgaları ±0,4 kare titrer. İlk kare 0'da: Android 10, dosya
-        # başındaki boş düzenleme girdisini (elst) yok sayıyor.
+        # Değişken kare hızı: zaman damgaları ±0,4 kare titrer, ilk kare 0'dadır.
         video("vfr.mp4", 150, "30", [*x264, "-g", "30"], filters="settb=1/90000,setpts=(N+0.4*sin(N*1.7))/30/TB",
               extra=["-fps_mode", "vfr", "-enc_time_base", "1:90000", "-video_track_timescale", "90000"])
         ffmpeg("-display_rotation:v:0", "-90", "-i", OUT / "n30.mp4", "-t", "2", "-c", "copy", OUT / "rotated.mp4")
+        # Galeride kırpılmış gibi: 45. kareden başlar ama 30. karedeki anahtar kareden itibaren saklanır; öncesini
+        # düzenleme listesi (elst) gizler.
+        ffmpeg("-ss", "1.5", "-i", OUT / "n30.mp4", "-t", "3", "-c", "copy", OUT / "trimmed.mp4")
         ffmpeg("-i", mono, "-c:a", "aac", "-b:a", "64k", OUT / "beeps.m4a")
+        ffmpeg("-i", tone, "-c:a", "aac", "-b:a", "96k", OUT / "tone.m4a")
+        # Telefon kayıtlarındaki gibi: görüntü sesten 0,1 sn sonra başlar, aradaki boşluk düzenleme listesinde yazar.
+        ffmpeg("-itsoffset", "0.1", "-i", OUT / "n30.mp4", "-i", OUT / "beeps.m4a", "-map", "0:v", "-map", "1:a", "-t", "2",
+               "-c", "copy", OUT / "late.mp4")
         ffmpeg("-i", stereo, "-t", "4", "-c:a", "libmp3lame", "-b:a", "96k", OUT / "beeps.mp3")
 
     # Dört renkli görsel: sol üst kırmızı, sağ üst yeşil, sol alt mavi, sağ alt beyaz.

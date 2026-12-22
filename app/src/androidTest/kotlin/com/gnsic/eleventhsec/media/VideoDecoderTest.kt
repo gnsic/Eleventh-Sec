@@ -168,8 +168,7 @@ class VideoDecoderTest {
     /** Telefonların çözücüleri bazı istekleri reddeder; aynı çözücü sade ayarla açılabiliyorsa o kullanılır. */
     @Test
     fun refusedSettingsAreSkipped() {
-        val (extractor, format) = openTrack(context, TestMedia.uri("n30.mp4"), "video/")
-        extractor.release()
+        val format = MediaTrack.open(context, TestMedia.uri("n30.mp4"), MediaTrack.VIDEO).use { it.format }
         val refused = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, -1, -1)
         val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(
             MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 320, 180),

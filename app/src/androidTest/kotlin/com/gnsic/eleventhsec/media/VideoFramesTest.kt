@@ -74,6 +74,20 @@ class VideoFramesTest {
         numbers(project, frame).toSortedMap().values
     }
 
+    /** Galeride kırpılan videoda, başlangıçtan önceki anahtar kare ve devamı dosyada gizli durur. */
+    @Test
+    fun trimmedVideoStartsWhereItWasTrimmed() {
+        val p = project("trimmed.mp4")
+        for (frame in listOf(0, 1, 2, 14, 15, 80, 3, 0)) assertEquals("kare $frame", listOf(45 + frame), numbers(p, frame).values.toList())
+    }
+
+    /** Telefon kayıtlarında görüntü sesten sonra başlayabilir; aradaki boşluk kare kaymasına dönüşmemeli. */
+    @Test
+    fun videoStartingLateStaysInPlace() {
+        val p = project("late.mp4")
+        for (frame in listOf(0, 3, 4, 10, 40, 62)) assertEquals("kare $frame", listOf(maxOf(frame - 3, 0)), numbers(p, frame).values.toList())
+    }
+
     @Test
     fun continuousSplitKeepsOneDecoder() {
         val base = project("n30.mp4")

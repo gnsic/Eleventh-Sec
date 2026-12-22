@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.gnsic.eleventhsec.TestMedia
 import com.gnsic.eleventhsec.core.audio.SourceReader
 import kotlin.math.abs
+import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,26 @@ class AudioFeedTest {
             open(name).use { reader ->
                 for (second in listOf(4, 1, 3, 2)) assertBeepAt(second, reader.onset(second * 48_000L - 12_000, 24_000), 48, "$name atlayarak")
             }
+        }
+    }
+
+    /** 1,5. saniyeden kırpılmış video: 2. saniyedeki ses artık 0,5. saniyede. */
+    @Test
+    fun trimmedVideoKeepsTheSoundInPlace() = open("trimmed.mp4").use { reader ->
+        for (second in 0..2) {
+            val error = reader.onset(second * 48_000L + 12_000, 24_000) - (second * 48_000 + 24_000)
+            assertTrue("${second + 0.5} saniyedeki ses $error örnek kaydı", abs(error) <= 48)
+        }
+    }
+
+    /** AAC'de her paket öncekinin kuyruğuyla toplanır; en baştaki paket atlanırsa sesin ilk 21 ms'si eksik çözülür. */
+    @Test
+    fun theFirstSamplesAreDecodedFully() = open("tone.m4a").use { reader ->
+        val out = FloatArray(48_000 * 2)
+        fun level(from: Int) = sqrt((from until from + 480).sumOf { (out[it * 2] * out[it * 2]).toDouble() } / 480)
+        for (round in listOf("açılışta", "başa dönünce")) {
+            reader.read(0, out, 48_000)
+            for (from in 0 until 2_400 step 480) assertEquals("$round, $from. örnek", level(24_000), level(from), 0.05)
         }
     }
 

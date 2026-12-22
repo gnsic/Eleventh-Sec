@@ -1,32 +1,13 @@
 package com.gnsic.eleventhsec.media
 
-import android.media.MediaExtractor
 import com.gnsic.eleventhsec.core.plan.SourceSampler
-
-/**
- * [targetUs] karesinin çözülmeye başlanabileceği anahtar kareye konumlanır.
- *
- * Açık GOP'ta (HEVC telefon videoları) anahtar kareden önce gösterilen bazı kareler dosyada ondan
- * sonra durur ve önceki gruba bağlıdır. Android böyle bir hedefte sonraki anahtar kareyi verebilir;
- * anahtar kare hedeften ilerideyse bir öncekine kadar geri gidilir.
- */
-internal fun MediaExtractor.seekBefore(targetUs: Long) {
-    var at = maxOf(targetUs, 0)
-    var step = 100_000L
-    seekTo(at, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-    while (at > 0 && (sampleTime > targetUs || sampleTime < 0)) {
-        at = maxOf(at - step, 0)
-        step *= 2
-        seekTo(at, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-    }
-}
 
 /**
  * Dosyadaki gerçek kare zamanları. Çözücüden ayrı bir okuyucuyla, yalnızca gereken bölge okunur.
  * Kareler dosyada çözme sırasında durduğu için bir zamanın "tamam" sayılması için [REORDER] örnek
  * daha ileri bakılır.
  */
-internal class FrameTimes(private val extractor: MediaExtractor) : AutoCloseable {
+internal class FrameTimes(private val track: MediaTrack) : AutoCloseable {
     private var times = LongArray(512)
     private var size = 0
     private val syncs = ArrayList<Long>()
@@ -74,7 +55,7 @@ internal class FrameTimes(private val extractor: MediaExtractor) : AutoCloseable
     fun syncs(): LongArray = syncs.toLongArray()
 
     private fun load(targetUs: Long) {
-        extractor.seekBefore(targetUs)
+        track.seek(targetUs)
         size = 0
         syncs.clear()
         recent.clear()
@@ -84,17 +65,17 @@ internal class FrameTimes(private val extractor: MediaExtractor) : AutoCloseable
     }
 
     private fun read() {
-        val time = extractor.sampleTime
-        if (time < 0) {
+        if (track.ended) {
             ended = true
             return
         }
-        if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) syncs += time
+        val time = track.timeUs
+        if (track.isSync) syncs += time
         insert(time)
         peak = maxOf(peak, time)
         recent += peak
         if (recent.size > REORDER) horizon = recent.removeFirst()
-        if (!extractor.advance()) ended = true
+        if (!track.advance()) ended = true
     }
 
     private fun insert(time: Long) {
@@ -115,7 +96,7 @@ internal class FrameTimes(private val extractor: MediaExtractor) : AutoCloseable
         syncs.removeAll { it < times[0] }
     }
 
-    override fun close() = extractor.release()
+    override fun close() = track.close()
 
     private companion object {
         /** Bir karenin çözme sırası ile gösterim sırası arasındaki en büyük fark. */

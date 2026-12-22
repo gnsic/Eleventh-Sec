@@ -5,7 +5,6 @@ import android.graphics.SurfaceTexture
 import android.media.MediaCodec
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecList
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.opengl.Matrix
@@ -76,7 +75,7 @@ class VideoDecoder(
     // Çözücü iş parçacığı
     private val surface = Surface(surfaceTexture)
     private lateinit var times: FrameTimes
-    private lateinit var extractor: MediaExtractor
+    private lateinit var track: MediaTrack
     private lateinit var codec: MediaCodec
     private val info = MediaCodec.BufferInfo()
     private var decoded = NONE
@@ -123,7 +122,7 @@ class VideoDecoder(
                 surfaceTexture.attachToGLContext(texture)
             }
             surfaceTexture.updateTexImage()
-            val pts = surfaceTexture.timestamp / 1000
+            val pts = track.fromCodec(surfaceTexture.timestamp / 1000)
             val frame = lock.withLock {
                 var next = released.removeFirstOrNull()
                 while (next != null && next.pts != pts) next = released.removeFirstOrNull()
@@ -191,7 +190,7 @@ class VideoDecoder(
             onChange()
         } finally {
             if (::codec.isInitialized) codec.release()
-            if (::extractor.isInitialized) extractor.release()
+            if (::track.isInitialized) track.close()
             if (::times.isInitialized) times.close()
             surface.release()
             surfaceTexture.release()
@@ -205,11 +204,10 @@ class VideoDecoder(
 
     private fun open() {
         val uri = Uri.parse(asset.uri)
-        times = FrameTimes(openTrack(context, uri, "video/").first)
-        val (source, format) = openTrack(context, uri, "video/")
-        extractor = source
-        val names = decoders(format) // Dolby Vision'da biçimi uyumlu katmana çevirebilir.
-        codec = start(names, formats(format, realtime), surface)
+        times = FrameTimes(MediaTrack.open(context, uri, MediaTrack.VIDEO))
+        track = MediaTrack.open(context, uri, MediaTrack.VIDEO)
+        val names = decoders(track.format) // Dolby Vision'da biçimi uyumlu katmana çevirebilir.
+        codec = start(names, formats(track.format, realtime), surface)
     }
 
     private fun serve(r: Request) {
@@ -223,7 +221,7 @@ class VideoDecoder(
             feed()
             val out = codec.dequeueOutputBuffer(info, 5_000)
             if (out < 0) continue
-            val pts = info.presentationTimeUs
+            val pts = track.fromCodec(info.presentationTimeUs)
             outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
             if (outputEnded && info.size == 0) {
                 codec.releaseOutputBuffer(out, false)
@@ -240,7 +238,7 @@ class VideoDecoder(
                 continue
             }
             lock.withLock { released += Frame(pts, times.next(pts)) }
-            codec.releaseOutputBuffer(out, pts * 1000)
+            codec.releaseOutputBuffer(out, info.presentationTimeUs * 1000)
             if (pts >= wanted || outputEnded) return resolve(r, pts)
         }
     }
@@ -266,7 +264,7 @@ class VideoDecoder(
 
     private fun seek(time: Long) {
         if (fed != NONE || inputEnded) codec.flush()
-        extractor.seekBefore(time)
+        track.seek(time)
         decoded = NONE
         fed = NONE
         inputEnded = false
@@ -277,15 +275,15 @@ class VideoDecoder(
         while (!inputEnded) {
             val index = codec.dequeueInputBuffer(0)
             if (index < 0) return
-            val size = extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
+            val size = track.read(codec.getInputBuffer(index)!!)
             if (size < 0) {
                 codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 inputEnded = true
             } else {
-                val time = extractor.sampleTime
-                codec.queueInputBuffer(index, 0, size, time, 0)
+                val time = track.timeUs
+                codec.queueInputBuffer(index, 0, size, track.toCodec(time), 0)
                 fed = maxOf(fed, time)
-                extractor.advance()
+                track.advance()
             }
         }
     }
