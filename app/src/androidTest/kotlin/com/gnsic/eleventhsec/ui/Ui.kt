@@ -110,10 +110,21 @@ class Ui {
         while (SystemClock.uptimeMillis() < end) {
             val now = find(text)?.let { node -> Rect().also(node::getBoundsInScreen) }
             if (now != null && now == last && !now.isEmpty) return now
+            if (now == null) closeStuckApp()
             last = now
             SystemClock.sleep(60)
         }
         return null
+    }
+
+    /**
+     * Emülatörün ana ekranı açılışta takılırsa Android'in "yanıt vermiyor" penceresi, ana ekran toparlansa bile
+     * bütün testlerin üstünde kalır; takılan uygulama kapatılır. Bizim uygulamamızın takılmasını gizlemez:
+     * testler onun sürecinde koşar, o kapanırsa koşu da başarısız olur.
+     */
+    private fun closeStuckApp() {
+        automation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("android:id/aerr_close")
+            ?.forEach { it.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
     }
 
     /** Bir pencerenin başlığı ile düğmesi aynı adı taşıyabilir; düğme önceliklidir. */
