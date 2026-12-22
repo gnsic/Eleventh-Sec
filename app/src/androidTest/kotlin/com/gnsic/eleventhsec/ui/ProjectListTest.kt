@@ -62,23 +62,19 @@ class ProjectListTest {
     fun renamingRightAfterLeavingKeepsTheLastEdit() {
         val project = save("a", "Eski ad")
         open()
-        val monitor = ui.instrumentation.addMonitor(EditorActivity::class.java.name, null, false)
-        ui.tap("Eski ad")
-        val editor = monitor.waitForActivityWithTimeout(20_000) as EditorActivity?
-        assertNotNull("düzenleyici açılmadı", editor)
+        val editor = ui.opened<EditorActivity> { ui.tap("Eski ad") }
         ui.waitFor(ui.string(R.string.export))
         ui.main {
-            editor!!.session.create { it.addLayer(LayerKind.AUDIO) }
+            editor.session.create { it.addLayer(LayerKind.AUDIO) }
             editor.finish()
         }
-        ui.waitUntil("liste görünmedi") { list!!.hasWindowFocus() && editor!!.isDestroyed }
+        ui.waitUntil("liste görünmedi") { list!!.hasWindowFocus() && editor.isDestroyed }
         // Dönüşteki liste yenilemesi ekrana yansısın; açık menüyü satırıyla birlikte kapatırdı.
         projects.io.submit {}.get(20, TimeUnit.SECONDS)
         ui.instrumentation.waitForIdleSync()
         ui.tap(R.string.more)
         ui.tap(R.string.rename)
-        ui.waitFor(ui.string(R.string.rename))
-        ui.instrumentation.sendStringSync("Yeni ad")
+        ui.type("Yeni ad")
         ui.tap(ui.context.getString(android.R.string.ok))
         ui.waitFor("Yeni ad")
         val saved = store.load("a")
@@ -126,15 +122,16 @@ class ProjectListTest {
         save("a", "Tatil")
         open()
         ui.waitFor("Tatil")
-        val editors = ui.instrumentation.addMonitor(EditorActivity::class.java.name, null, false)
         val rows = ui.view<ListView>(list!!)
-        ui.main { repeat(2) { rows.performItemClick(rows.getChildAt(0), 0, rows.getItemIdAtPosition(0)) } }
-        val editor = editors.waitForActivityWithTimeout(20_000)
-        assertNotNull("düzenleyici açılmadı", editor)
-        ui.waitFor(ui.string(R.string.export))
-        ui.close(editor)
-        ui.waitUntil("altta ikinci bir düzenleyici var") { list!!.hasWindowFocus() }
-        assertEquals(1, editors.hits)
+        ui.watching(EditorActivity::class.java) { editors ->
+            ui.main { repeat(2) { rows.performItemClick(rows.getChildAt(0), 0, rows.getItemIdAtPosition(0)) } }
+            val editor = editors.waitForActivityWithTimeout(20_000)
+            assertNotNull("düzenleyici açılmadı", editor)
+            ui.waitFor(ui.string(R.string.export))
+            ui.close(editor)
+            ui.waitUntil("altta ikinci bir düzenleyici var") { list!!.hasWindowFocus() }
+            assertEquals(1, editors.hits)
+        }
     }
 
     /** APK dosyadan kurulup "Aç" ile başlatılınca Android, simgeye dokunuşu farklı bir başlatma sayar. */
@@ -142,16 +139,12 @@ class ProjectListTest {
     fun tappingTheLauncherIconReturnsToTheOpenEditor() {
         save("a", "Tatil")
         open()
-        val editors = ui.instrumentation.addMonitor(EditorActivity::class.java.name, null, false)
-        ui.tap("Tatil")
-        val editor = editors.waitForActivityWithTimeout(20_000)
-        assertNotNull("düzenleyici açılmadı", editor)
+        val editor = ui.opened<EditorActivity> { ui.tap("Tatil") }
         ui.waitFor(ui.string(R.string.export))
-        val lists = ui.instrumentation.addMonitor(ProjectListActivity::class.java.name, null, false)
-        ui.context.startActivity(ui.context.packageManager.getLaunchIntentForPackage(ui.context.packageName))
-        val second = lists.waitForActivityWithTimeout(20_000)
+        val second = ui.opened<ProjectListActivity> {
+            ui.context.startActivity(ui.context.packageManager.getLaunchIntentForPackage(ui.context.packageName))
+        }
         try {
-            assertNotNull("Android bu kez yeni ekran açmadı", second)
             ui.waitUntil("düzenleyicinin üstünde ikinci liste duruyor") { second.isDestroyed && editor.hasWindowFocus() }
         } finally {
             ui.close(second)
@@ -194,13 +187,13 @@ class ProjectListTest {
 
     /** Dosya seçicinin yaptığı gibi [uri] için kalıcı okuma izni verir ve alır. */
     private fun grant(uri: Uri) {
-        val monitor = ui.instrumentation.addMonitor(ProjectListActivity::class.java.name, null, false)
-        val said = shell(
-            "am start -n ${ui.context.packageName}/${ProjectListActivity::class.java.name} -d $uri" +
-                " --grant-read-uri-permission --grant-persistable-uri-permission",
-        )
-        val activity = monitor.waitForActivityWithTimeout(20_000)
-        assertNotNull(said, activity)
+        var said = ""
+        val activity = ui.opened<ProjectListActivity> {
+            said = shell(
+                "am start -n ${ui.context.packageName}/${ProjectListActivity::class.java.name} -d $uri" +
+                    " --grant-read-uri-permission --grant-persistable-uri-permission",
+            )
+        }
         projects.io.submit {}.get(10, TimeUnit.SECONDS) // Açılıştaki temizlik, alınacak izni bırakmasın.
         activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         assertTrue("$said ${granted()}", uri in granted())

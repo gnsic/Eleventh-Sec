@@ -30,7 +30,6 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -92,15 +91,12 @@ class EditorScreenTest {
             Intent(ui.context, ProjectListActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         ui.shot("01-liste-bos")
-        val monitor = ui.instrumentation.addMonitor(EditorActivity::class.java.name, null, false)
         ui.tap(R.string.new_project)
         ui.waitFor("1080×1920")
         ui.shot("02-yeni-proje")
         ui.tap("1080×1920")
         ui.tap("60")
-        ui.tap(R.string.create)
-        editor = monitor.waitForActivityWithTimeout(20_000) as EditorActivity?
-        assertNotNull("düzenleyici açılmadı", editor)
+        editor = ui.opened<EditorActivity> { ui.tap(R.string.create) }
         assertEquals(listOf(1080, 1920, 60), project.run { listOf(width, height, frameRate.fps) })
         assertTrue("proje boş başlar", project.layers.isEmpty())
         ui.shot("03-bos-duzenleyici")
@@ -216,7 +212,7 @@ class EditorScreenTest {
         ui.tap(R.string.add_text)
         ui.waitFor(ui.string(R.string.text_size))
         ui.shot("30-metin-klavye")
-        ui.instrumentation.sendStringSync("Merhaba")
+        ui.type("Merhaba")
         ui.waitUntil("metin yazılmadı") { (editor!!.clip!!.content as TextContent).text == "Merhaba" }
         ui.shot("30b-metin-yazildi")
         ui.instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
@@ -336,10 +332,9 @@ class EditorScreenTest {
             writeText("{ bozuk")
         }
         try {
-            val monitor = ui.instrumentation.addMonitor(EditorActivity::class.java.name, null, false)
-            ui.context.startActivity(EditorActivity.intent(ui.context, "bozuk").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            val activity = monitor.waitForActivityWithTimeout(20_000)
-            assertNotNull("açılmadı", activity)
+            val activity = ui.opened<EditorActivity> {
+                ui.context.startActivity(EditorActivity.intent(ui.context, "bozuk").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
             ui.waitUntil("kapanmadı") { activity.isDestroyed }
         } finally {
             file.delete()
@@ -394,7 +389,7 @@ class EditorScreenTest {
         ui.shot("72-bos-metin")
         ui.tap(R.string.panel_text)
         ui.tap(R.string.text_hint)
-        ui.instrumentation.sendStringSync("A")
+        ui.type("A")
         ui.waitUntil("metin yazılmadı") { (editor!!.clip!!.content as TextContent).text == "A" }
     }
 }

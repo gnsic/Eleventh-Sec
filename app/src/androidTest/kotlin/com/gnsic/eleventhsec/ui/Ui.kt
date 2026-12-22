@@ -15,6 +15,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inspector.WindowInspector
+import android.widget.EditText
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gnsic.eleventhsec.TestOutput
 import com.gnsic.eleventhsec.core.model.Project
@@ -46,6 +48,25 @@ class Ui {
         if (activity == null) return
         main { activity.finish() }
         waitUntil("ekran kapanmadı") { activity.isDestroyed }
+    }
+
+    /** [start] ile açılan [T] ekranı. */
+    inline fun <reified T : Activity> opened(crossinline start: () -> Unit): T = watching(T::class.java) { monitor ->
+        start()
+        monitor.waitForActivityWithTimeout(20_000) as T? ?: throw AssertionError("${T::class.simpleName} açılmadı")
+    }
+
+    /**
+     * [block] sürerken açılan [type] ekranlarını izler. İzleyici sonunda kaldırılır: Android bir açılışı yalnızca
+     * ilk eşleşen izleyiciye sayar, unutulan izleyici sonraki testlerin sayacını çalar.
+     */
+    fun <T> watching(type: Class<out Activity>, block: (Instrumentation.ActivityMonitor) -> T): T {
+        val monitor = instrumentation.addMonitor(type.name, null, false)
+        try {
+            return block(monitor)
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
     }
 
     /** [condition] ana iş parçacığında sağlanana kadar bekler. */
@@ -104,6 +125,14 @@ class Ui {
         if ((node.text?.toString() == text || node.contentDescription?.toString() == text) && wanted(node)) return node
         for (i in 0 until node.childCount) node.getChild(i)?.let { child -> search(child, text, wanted) }?.let { return it }
         return null
+    }
+
+    /** Klavyeden yazar. Yeni açılan pencere, göründükten biraz sonra odaklanır; o arada basılan tuşlar kaybolur. */
+    fun type(text: String) {
+        waitUntil("yazılacak alan odaklanmadı") {
+            WindowInspector.getGlobalWindowViews().any { it.hasWindowFocus() && it.findFocus() is EditText }
+        }
+        instrumentation.sendStringSync(text)
     }
 
     fun back() {

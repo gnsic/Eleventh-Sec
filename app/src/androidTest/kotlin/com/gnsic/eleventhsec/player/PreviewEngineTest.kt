@@ -52,9 +52,11 @@ class PreviewEngineTest {
             }, Handler(thread.looper))
         }
 
+        /** Okuyucu kareleri okuyan iş parçacığında kapanır; dışarıdan kapatmak, okunan kareyi altından çekerdi. */
         override fun close() {
-            reader.close()
+            Handler(thread.looper).post(reader::close)
             thread.quitSafely()
+            thread.join()
         }
     }
 
