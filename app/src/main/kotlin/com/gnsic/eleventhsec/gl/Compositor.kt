@@ -3,6 +3,7 @@ package com.gnsic.eleventhsec.gl
 import android.content.Context
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
+import android.util.Log
 import com.gnsic.eleventhsec.R
 import com.gnsic.eleventhsec.core.model.TextContent
 import com.gnsic.eleventhsec.core.model.TransitionType
@@ -129,8 +130,15 @@ class Compositor(private val context: Context) : AutoCloseable {
         return sides[index]
     }
 
-    private fun program(type: TransitionType): TransitionProgram =
-        transitions.getOrPut(type) { TransitionProgram(transitionSource, type.name) }
+    /** Aygıtın sürücüsü bir efekti derleyemezse düzenleme kullanılabilir kalsın diye çapraz geçişe düşülür. */
+    private fun program(type: TransitionType): TransitionProgram = transitions.getOrPut(type) {
+        try {
+            TransitionProgram(transitionSource, type.name)
+        } catch (e: GlException) {
+            Log.e("Compositor", "$type derlenemedi", e)
+            TransitionProgram(transitionSource, TransitionType.CROSSFADE.name)
+        }
+    }
 
     override fun close() {
         sides.forEach(RenderTarget::close)

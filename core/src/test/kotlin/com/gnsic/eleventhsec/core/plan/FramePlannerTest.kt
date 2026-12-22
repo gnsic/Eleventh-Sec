@@ -200,4 +200,39 @@ class FramePlannerTest {
         val hidden = p.updateLayer(p.layers.single().id) { it.copy(hidden = true) }
         assertTrue(FramePlanner.upcomingVideos(hidden, 299, 200).isEmpty())
     }
+
+    /** Her saniye başında anahtar kare. */
+    private val everySecond = { _: Long, us: Long -> (us + 999_999) / 1_000_000 * 1_000_000 }
+
+    @Test
+    fun `anahtar kareye denk gelen ilk kare her hizda dogru bulunur`() {
+        for (speed in listOf(25, 50, 75, 100, 133, 200, 400)) {
+            val base = sequence(1, seconds = 60.0)
+            val p = base.setSpeed(base.clips.single().id, speed)
+            for (from in listOf(1, 10, 29, 31, 100)) {
+                val frame = FramePlanner.nextSyncFrame(p, from, everySecond)!!
+                fun second(f: Int) = p.targetUs(single(p, f)) / 1_000_000
+                assertTrue("%$speed $from → $frame", frame >= from)
+                assertTrue("%$speed $from → $frame", frame == from || second(frame) == second(frame - 1) + 1)
+                assertTrue("%$speed $from → $frame", (from until frame - 1).all { second(it) == second(from) })
+            }
+        }
+    }
+
+    @Test
+    fun `anahtar kareden once klip biterse sonraki klibin basi verilir`() {
+        val p = sequence(2, seconds = 1.5)
+        assertEquals(30, FramePlanner.nextSyncFrame(p, 5, everySecond))
+        assertEquals(45, FramePlanner.nextSyncFrame(p, 31, everySecond))
+    }
+
+    @Test
+    fun `birden cok videoda hepsinin gectigi kare verilir bilinmeyen atlanir`() {
+        val p = sequence(1, seconds = 10.0).insertMedia(listOf(video("b.mp4")), 10, null)!!.project
+        assertEquals(40, FramePlanner.nextSyncFrame(p, 15, everySecond))
+        val known = p.assets.keys.min()
+        assertEquals(30, FramePlanner.nextSyncFrame(p, 15) { id, us -> if (id == known) everySecond(id, us) else null })
+        assertEquals(null, FramePlanner.nextSyncFrame(p, 15) { _, _ -> null })
+        assertEquals(null, FramePlanner.nextSyncFrame(emptyProject(), 15, everySecond))
+    }
 }

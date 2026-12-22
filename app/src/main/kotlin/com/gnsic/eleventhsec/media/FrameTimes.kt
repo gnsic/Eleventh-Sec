@@ -36,9 +36,11 @@ internal class FrameTimes(private val extractor: MediaExtractor) : AutoCloseable
     private var horizon = Long.MIN_VALUE
     private var peak = Long.MIN_VALUE
     private var ended = false
+    private var wanted = 0L
 
     /** [targetUs] anında ekranda olan karenin sırası. [time] ve [sync] bu sırayla kullanılır. */
     fun find(targetUs: Long): Int {
+        wanted = targetUs
         val known = size > 0 && targetUs >= times[0]
         if (!known || (!ended && targetUs > horizon + MAX_SKIP_US)) load(targetUs)
         while (!ended && horizon <= targetUs) read()
@@ -57,6 +59,19 @@ internal class FrameTimes(private val extractor: MediaExtractor) : AutoCloseable
 
     /** [time] karesinden önceki, bilinen en yakın anahtar kare. */
     fun sync(time: Long): Long = syncs.lastOrNull { it <= time } ?: Long.MIN_VALUE
+
+    /**
+     * Çözücü boştayken çağrılır: son istenen kareden [us] ilerisine kadar okumayı her seferinde biraz
+     * ilerletir. Yeni bir anahtar kare bulunduysa true.
+     */
+    fun lookAhead(us: Long): Boolean {
+        val known = syncs.size
+        var reads = 0
+        while (!ended && horizon < wanted + us && reads++ < READS_AHEAD) read()
+        return syncs.size != known
+    }
+
+    fun syncs(): LongArray = syncs.toLongArray()
 
     private fun load(targetUs: Long) {
         extractor.seekBefore(targetUs)
@@ -107,5 +122,6 @@ internal class FrameTimes(private val extractor: MediaExtractor) : AutoCloseable
         const val REORDER = 17
         const val MAX_SKIP_US = 1_500_000L
         const val MAX_TIMES = 8192
+        const val READS_AHEAD = 4
     }
 }

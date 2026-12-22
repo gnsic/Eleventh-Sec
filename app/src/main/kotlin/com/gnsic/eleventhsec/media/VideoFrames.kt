@@ -10,9 +10,9 @@ import com.gnsic.eleventhsec.core.plan.ClipPlan
 import com.gnsic.eleventhsec.core.plan.FramePlanner
 import com.gnsic.eleventhsec.core.plan.LayerPlan
 import com.gnsic.eleventhsec.core.plan.Size
-import com.gnsic.eleventhsec.core.plan.SourceSampler
 import com.gnsic.eleventhsec.core.plan.clips
 import com.gnsic.eleventhsec.core.plan.fitted
+import com.gnsic.eleventhsec.core.plan.targetUs
 import com.gnsic.eleventhsec.gl.Compositor
 import com.gnsic.eleventhsec.gl.Gl
 import com.gnsic.eleventhsec.gl.GlImage
@@ -29,14 +29,13 @@ import kotlin.math.ceil
  * Çözücüler kaynağa göre paylaştırılır: hedefe en yakın konumdaki çözücü sürdürülür, bu yüzden
  * bölünmüş ama kaynağı süren klipler tek çözücüyle akar. Yaklaşan klipler [anticipate] ile kesmeden
  * önce hazırlanır. Duraklatılmış gezinmede gösterilen kareler GPU'da saklanır; geriye adımlar
- * yeniden çözme gerektirmez. [onChange] dışında her şey GL iş parçacığına aittir.
+ * yeniden çözme gerektirmez. Yalnızca GL iş parçacığında kullanılır.
  */
 class VideoFrames(
     private val context: Context,
     private val compositor: Compositor,
     private val realtime: Boolean,
-    private val cacheBytes: Long,
-    private val onChange: () -> Unit,
+    var cacheBytes: Long,
 ) : AutoCloseable {
 
     /** Tek kare için yapılmış isteklerin tümü. */
@@ -106,11 +105,9 @@ class VideoFrames(
 
     private fun need(project: Project, clip: ClipPlan, pixelScale: Float): Need? {
         val asset = project.assets[(clip.content as? VideoContent ?: return null).assetId] ?: return null
-        val rate = project.frameRate
-        val target = SourceSampler.timeUs(clip.source, rate) + SourceSampler.toleranceUs(asset.frameDurationUs, clip.speedPct, rate)
         val size = asset.fitted(project.width, project.height)
         val shown = minOf(ceil(size.width * clip.scale * pixelScale).toInt(), asset.width).coerceAtLeast(16)
-        return Need(clip.clipId, asset, target, size, shown, (shown * size.height / size.width).toInt().coerceAtLeast(1))
+        return Need(clip.clipId, asset, project.targetUs(clip), size, shown, (shown * size.height / size.width).toInt().coerceAtLeast(1))
     }
 
     private fun assign(needs: List<Need>, browsing: Boolean) {
@@ -176,7 +173,6 @@ class VideoFrames(
                 changes++
                 changed.signalAll()
             }
-            onChange()
         }
         return Slot(decoder).also(slots::add)
     }
@@ -287,6 +283,10 @@ class VideoFrames(
         compositor.copy(slot.decoder.image(1f, 1f)!!, target)
         cache += Cached(need.asset.id, frame, target).also { it.usedAt = clock }
     }
+
+    /** [assetId] dosyasında [us] anında ya da sonrasında bilinen ilk anahtar kare, µs. */
+    fun syncAfter(assetId: Long, us: Long): Long? =
+        slots.filter { it.assetId == assetId }.mapNotNull { it.decoder.syncAfter(us) }.minOrNull()
 
     /** Uygulama arka plana geçerken donanımı ve belleği bırakır; sonraki istekte yeniden açılır. */
     fun releaseAll() {

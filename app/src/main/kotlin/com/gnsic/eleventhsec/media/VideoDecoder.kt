@@ -65,6 +65,9 @@ class VideoDecoder(
     var failure: Exception? = null
         private set
 
+    @Volatile
+    private var syncs = LongArray(0)
+
     // GL iş parçacığı
     private val surfaceTexture = SurfaceTexture(false)
     private var texture = 0
@@ -148,6 +151,9 @@ class VideoDecoder(
         return true
     }
 
+    /** [us] anında ya da sonrasında bilinen ilk anahtar kare. Yalnızca gerçek zamanlı kullanımda ileriye bakılır. */
+    fun syncAfter(us: Long): Long? = syncs.firstOrNull { it >= us }
+
     /** Dokudaki kare, [width]×[height] proje pikseli boyutunda; hiç kare gelmediyse null. */
     fun image(width: Float, height: Float): GlImage? {
         if (texture == 0) return null
@@ -174,7 +180,10 @@ class VideoDecoder(
         Process.setThreadPriority(Process.THREAD_PRIORITY_VIDEO)
         try {
             open()
-            while (true) serve(nextRequest() ?: break)
+            while (true) {
+                serve(nextRequest() ?: break)
+                if (realtime && times.lookAhead(LOOK_AHEAD_US)) syncs = times.syncs()
+            }
         } catch (e: Exception) {
             lock.withLock {
                 failure = e
@@ -334,6 +343,9 @@ class VideoDecoder(
 
         /** Bu kadar yakındaki anahtar kareye arama yapmak yerine çözerek gidilir. */
         private const val NEAR_US = 400_000L
+
+        /** Oynatma yetişmezse atlanacak anahtar kareler bu kadar önden aranır. */
+        private const val LOOK_AHEAD_US = 2_000_000L
 
         private val MediaFormat.isHdr: Boolean
             get() = int(MediaFormat.KEY_COLOR_TRANSFER) in

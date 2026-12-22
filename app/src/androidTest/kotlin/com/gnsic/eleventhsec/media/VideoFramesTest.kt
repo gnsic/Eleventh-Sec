@@ -37,7 +37,7 @@ class VideoFramesTest {
     fun setUp() {
         screen = Offscreen(320, 180)
         compositor = Compositor(context)
-        frames = VideoFrames(context, compositor, realtime = false, cacheBytes = 16L shl 20) {}
+        frames = VideoFrames(context, compositor, realtime = false, cacheBytes = 16L shl 20)
     }
 
     @After

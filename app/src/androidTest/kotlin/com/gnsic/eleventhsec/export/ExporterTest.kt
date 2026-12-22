@@ -81,7 +81,7 @@ class ExporterTest {
         assertEquals("dosya süresi", count, back.duration)
         Offscreen(asset.width, asset.height).use { screen ->
             val compositor = Compositor(context)
-            val frames = VideoFrames(context, compositor, realtime = false, cacheBytes = 0) {}
+            val frames = VideoFrames(context, compositor, realtime = false, cacheBytes = 0)
             val out = (0 until count).map { frame ->
                 val plan = FramePlanner.plan(back, frame)
                 val shot = frames.request(back, plan, 1f)

@@ -73,6 +73,27 @@ object FramePlanner {
         return out
     }
 
+    /**
+     * [from] ve sonrasında, görünen videoların önceki kareleri çözmeden gösterilebileceği ilk kare:
+     * kaynağın anahtar karesi ya da klibin bittiği yer. [syncAfter], medyada verilen anda (µs) ya da
+     * sonrasında bilinen ilk anahtar kareyi döndürür. Hiçbiri bilinmiyorsa null.
+     */
+    fun nextSyncFrame(project: Project, from: Int, syncAfter: (assetId: Long, us: Long) -> Long?): Int? {
+        var latest: Int? = null
+        for (layer in project.layers) {
+            if (layer.kind != LayerKind.VISUAL || layer.hidden) continue
+            val index = layer.indexAt(from)
+            val clip = layer.clips.getOrNull(index) ?: continue
+            if (clip.content !is VideoContent) continue
+            fun target(frame: Int) = project.targetUs(clipPlan(project, layer, index, frame))
+            val sync = syncAfter(clip.assetId!!, target(from)) ?: continue
+            var frame = from
+            while (frame < clip.end && target(frame) < sync) frame++
+            latest = maxOf(latest ?: 0, frame)
+        }
+        return latest
+    }
+
     private fun planLayer(project: Project, layer: Layer, frame: Int): LayerPlan? {
         val index = layer.indexAt(frame)
         if (index < 0) return null
@@ -124,6 +145,12 @@ object FramePlanner {
         val asset = (if (clip.content.timed) assets[clip.assetId] else null) ?: return source
         return source.coerceIn(0, asset.frames(frameRate).toLong() * UNITS_PER_FRAME - 1)
     }
+}
+
+/** [clip] videosunun kaynağında aranacak an, µs: bu anda ekranda olan kaynak karesi gösterilir. */
+fun Project.targetUs(clip: ClipPlan): Long {
+    val asset = assets.getValue((clip.content as VideoContent).assetId)
+    return SourceSampler.timeUs(clip.source, frameRate) + SourceSampler.toleranceUs(asset.frameDurationUs, clip.speedPct, frameRate)
 }
 
 /** Bu klip, [left] klibinin kaynağını kaldığı kareden aynı hızla sürdürüyor mu? */

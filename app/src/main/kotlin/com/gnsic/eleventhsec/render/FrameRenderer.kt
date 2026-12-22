@@ -26,7 +26,7 @@ class FrameRenderer(
     cacheBytes: Long = 0,
     /** Görselleri arka planda çözmek için; null ise (dışa aktarma) çizim onları bekler. */
     loader: Executor? = null,
-    onChange: () -> Unit = {},
+    onStillLoaded: () -> Unit = {},
 ) : AutoCloseable {
 
     class Prepared internal constructor(
@@ -38,8 +38,8 @@ class FrameRenderer(
     )
 
     val compositor = Compositor(context)
-    val videos = VideoFrames(context, compositor, realtime, cacheBytes, onChange)
-    val stills = StillTextures(context, canvasWidth, canvasHeight, loader, onChange)
+    val videos = VideoFrames(context, compositor, realtime, cacheBytes)
+    val stills = StillTextures(context, canvasWidth, canvasHeight, loader, onStillLoaded)
 
     /** [frame] için gereken medyayı ister, beklemez. [pixelScale]: bir proje pikselinin çıktıdaki boyutu. */
     fun prepare(project: Project, frame: Int, pixelScale: Float, browsing: Boolean = false): Prepared {
