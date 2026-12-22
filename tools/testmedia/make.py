@@ -72,6 +72,8 @@ def main():
         video("n24.mp4", 120, "24", ["-c:v", "libx265", "-preset", "slow", "-crf", "20", "-tag:v", "hvc1", "-x265-params",
                                      "keyint=24:min-keyint=24:open-gop=1:bframes=4:log-level=error"])
         video("n60.mp4", 300, "60", [*x264, "-g", "60"], audio=mono)
+        # Telefonların çektiği gibi 4K.
+        video("n4k.mp4", 20, "30", [*x264, "-g", "30", "-refs", "3", "-level", "5.1"], filters="scale=3840:2160:flags=neighbor")
         # Değişken kare hızı: zaman damgaları ±0,4 kare titrer, ilk kare 0'dadır.
         video("vfr.mp4", 150, "30", [*x264, "-g", "30"], filters="settb=1/90000,setpts=(N+0.4*sin(N*1.7))/30/TB",
               extra=["-fps_mode", "vfr", "-enc_time_base", "1:90000", "-video_track_timescale", "90000"])

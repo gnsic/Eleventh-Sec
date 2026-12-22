@@ -49,8 +49,7 @@ def pictures(path, width, height):
 
 
 def number(picture, width, row):
-    bar = width // 16
-    white = [picture[row * width + n * bar + bar // 2] > 128 for n in range(16)]
+    white = [picture[row * width + (2 * n + 1) * width // 32] > 128 for n in range(16)]
     if white[0] != 1 or white[1] != 0 or white[14] != 1 or white[15] != 0:
         return -1
     return sum(1 << bit for bit in range(12) if white[bit + 2])
@@ -89,9 +88,18 @@ def edited(path):
     check("edited.mp4: her kare düzenlenen kare", shown, wanted)
 
 
+def ordered(path, width, height, frames, fps):
+    spacing(path, frames, fps)
+    check(f"{path.name}: {width}×{height}, kareler sırayla",
+          [number(picture, width, height // 2) for picture in pictures(path, width, height)], list(range(frames)))
+
+
 def main():
     folder = pathlib.Path(sys.argv[1])
     edited(folder / "edited.mp4")
+    ordered(folder / "full1920x1080.mp4", 1920, 1080, 20, 60)
+    ordered(folder / "full1080x1920.mp4", 1080, 1920, 20, 60)
+    ordered(folder / "from4k.mp4", 1920, 1080, 20, 30)
     for fps in (24, 30, 60):
         spacing(folder / f"rate{fps}.mp4", 40, fps)
     found = onsets(folder / "sound.mp4")

@@ -1,5 +1,6 @@
 package com.gnsic.eleventhsec.export
 
+import android.graphics.Color
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -31,6 +32,7 @@ import com.gnsic.eleventhsec.media.AudioFeed
 import com.gnsic.eleventhsec.media.MediaProbe
 import com.gnsic.eleventhsec.media.VideoFrames
 import com.gnsic.eleventhsec.media.frameNumber
+import com.gnsic.eleventhsec.render.FrameRenderer
 import com.gnsic.eleventhsec.core.plan.ClipPlan
 import com.gnsic.eleventhsec.core.plan.FramePlanner
 import java.io.File
@@ -133,6 +135,46 @@ class ExporterTest {
                 else -> continue
             }
             assertEquals("kare $frame", expected, shown[frame])
+        }
+    }
+
+    /** Öbür testler hızlı bitsin diye küçüktür; asıl kullanılan boyutlar da uçtan uca denenir. */
+    @Test
+    fun fullSizeProjectsKeepEveryFrame() {
+        for ((width, height) in listOf(1920 to 1080, 1080 to 1920)) {
+            val p = project("n60.mp4", rate = FrameRate.FPS_60, width = width, height = height).let { it.trimEnd(it.all[0].id, 20) }
+            val file = export(p, "full${width}x$height.mp4")
+            assertEquals("$width×$height", (0 until 20).map { it * 1500L }, ticks(file))
+            assertEquals("$width×$height", (0 until 20).map { listOf(it) }, numbers(file, FrameRate.FPS_60, 20, height / 2))
+        }
+    }
+
+    @Test
+    fun fourKVideoKeepsEveryFrame() {
+        val file = export(project("n4k.mp4", width = 1920, height = 1080), "from4k.mp4")
+        assertEquals((0 until 20).map { it * 3000L }, ticks(file))
+        assertEquals((0 until 20).map { listOf(it) }, numbers(file, FrameRate.FPS_30, 20, 540))
+    }
+
+    /** Emülatörlerin kodlayıcısı 4K yazamıyor; kodlayıcıya gidecek kare burada ekran dışı yüzeyden okunur. */
+    @Test
+    fun fourKProjectsAreDrawnAtFullSize() {
+        val p = project("n4k.mp4", width = 3840, height = 2160)
+        Offscreen(3840, 2160).use { screen ->
+            FrameRenderer(context, 3840, 2160, realtime = false).use { renderer ->
+                for (frame in listOf(0, 7, 19)) {
+                    val prepared = renderer.prepare(p, frame, 1f)
+                    assertTrue("kare $frame gelmedi", renderer.await(prepared, 60_000))
+                    renderer.draw(prepared, screen.target.framebuffer, 3840, 2160)
+                    screen.read()
+                    assertEquals(frame, screen.frameNumber(1080))
+                    // Köşeler kaynağın köşeleri. Emülatör videoyu BT.601 ile renklendirdiği için kırmızı 234 çıkar.
+                    screen.assertPixel(4, 4, Color.WHITE, 24)
+                    screen.assertPixel(3835, 4, Color.BLACK, 24)
+                    screen.assertPixel(4, 2155, Color.RED, 24)
+                    screen.assertPixel(3835, 2155, Color.BLUE, 24)
+                }
+            }
         }
     }
 
