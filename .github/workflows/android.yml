@@ -64,6 +64,16 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Google'ın sunucusu bu büyük dosyaları arada bir yarıda kesiyor; sıradaki adım ise yeniden denemiyor.
+      - name: Emülatörü ve Android görüntüsünü indir
+        run: |
+          for pause in 10 30 0; do
+            if yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator \
+              "platforms;android-${{ matrix.api }}" "system-images;android-${{ matrix.api }};default;x86_64" > /dev/null
+            then exit 0; fi
+            sleep $pause
+          done
+          exit 1
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
