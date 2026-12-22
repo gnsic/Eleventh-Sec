@@ -12,7 +12,9 @@ class PeakBuilder {
         for (frame in 0 until chunk.frames) {
             var peak = 0
             repeat(chunk.channels) { peak = maxOf(peak, abs(chunk.data[i++].toInt())) }
-            val slot = ((chunk.start + frame) * PER_SECOND / chunk.sampleRate).toInt()
+            val at = chunk.start + frame
+            if (at < 0) continue // Kodlayıcı payı: dosyanın başından önce.
+            val slot = (at * PER_SECOND / chunk.sampleRate).toInt()
             if (slot >= peaks.size) peaks = peaks.copyOf(maxOf(slot + 1, peaks.size * 2))
             val value = minOf(peak * 255 / 32767, 255)
             if (value > (peaks[slot].toInt() and 255)) peaks[slot] = value.toByte()

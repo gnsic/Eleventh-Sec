@@ -48,9 +48,9 @@ class VideoDecoderTest {
         arrivals.quitSafely()
     }
 
-    private inner class Player(name: String) : AutoCloseable {
+    private inner class Player(name: String, realtime: Boolean = false) : AutoCloseable {
         val asset = MediaProbe.probe(context, TestMedia.uri(name))!!
-        val decoder = VideoDecoder(context, asset, realtime = false, Handler(arrivals.looper)) {}
+        val decoder = VideoDecoder(context, asset, realtime, Handler(arrivals.looper)) {}
 
         fun show(targetUs: Long) {
             val request = decoder.request(targetUs)
@@ -76,6 +76,14 @@ class VideoDecoderTest {
     fun sequentialPlaybackHitsEveryFrame() = Player("n30.mp4").use { player ->
         val numbers = (0 until 100).map { player.numberAt(target(player, it, FrameRate.FPS_30)) }
         assertEquals((0 until 100).toList(), numbers)
+    }
+
+    @Test
+    fun upcomingSyncFramesAreKnownWhilePlaying() = Player("n30.mp4", realtime = true).use { player ->
+        for (frame in 0 until 20) assertEquals(frame, player.numberAt(target(player, frame, FrameRate.FPS_30)))
+        assertEquals(1_000_000L, player.decoder.syncAfter(target(player, 20, FrameRate.FPS_30)))
+        assertEquals(1_000_000L, player.decoder.syncAfter(1_000_000))
+        assertEquals(2_000_000L, player.decoder.syncAfter(1_000_001))
     }
 
     @Test

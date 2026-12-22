@@ -197,7 +197,7 @@ class TimelineEditorTest {
         assertEquals(12, moved.layer(target)!!.clips.single().start)
         val fresh = moved.moveToNewLayer(clip.id, 0, 7)
         fresh.assertValid()
-        assertEquals(3, fresh.layers.size)
+        assertEquals("boşalan katman kalkar", 2, fresh.layers.size)
         assertEquals(7, fresh.layers[0].clips.single().start)
     }
 

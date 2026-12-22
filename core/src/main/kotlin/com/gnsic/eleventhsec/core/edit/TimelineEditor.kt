@@ -188,7 +188,8 @@ fun Project.move(clipId: Long, layerId: Long, start: Int): Project {
     val slot = target.clips.filter { it.id != clipId }.nearestSlot(clip.duration, start)
     if (slot == clip.start && layerOf(clipId)?.id == layerId) return this
     val moved = clip.copy(start = slot)
-    return replace(clipId, emptyList()).updateLayer(layerId) { it.copy(clips = it.clips + moved) }.normalized()
+    return replace(clipId, emptyList()).updateLayer(layerId) { it.copy(clips = it.clips + moved) }
+        .withoutEmptied(layerOf(clipId)!!).normalized()
 }
 
 /** Klibi [index] sırasında açılan yeni bir katmana taşır. */
@@ -197,7 +198,7 @@ fun Project.moveToNewLayer(clipId: Long, index: Int, start: Int): Project {
     val layer = Layer(id = nextId, kind = clip.content.layerKind, clips = listOf(clip.copy(start = maxOf(start, 0))))
     val rest = replace(clipId, emptyList())
     val layers = rest.layers.toMutableList().apply { add(index.coerceIn(0, size), layer) }
-    return rest.copy(layers = layers, nextId = nextId + 1).normalized()
+    return rest.copy(layers = layers, nextId = nextId + 1).withoutEmptied(layerOf(clipId)!!).normalized()
 }
 
 /** Çakışma olmadan [duration] karelik yer bulunan, [desired] karesine en yakın başlangıç. */
@@ -219,7 +220,7 @@ private fun distance(a: Int, b: Int): Long = kotlin.math.abs(a.toLong() - b)
 
 fun Project.delete(clipId: Long): Project {
     editable(clipId) ?: return this
-    return replace(clipId, emptyList()).normalized()
+    return replace(clipId, emptyList()).withoutEmptied(layerOf(clipId)!!).normalized()
 }
 
 /** Klibi siler ve aynı katmandaki sonraki klipleri onun süresi kadar öne çeker. */
@@ -231,7 +232,7 @@ fun Project.rippleDelete(clipId: Long): Project {
             clips = l.clips.filter { it.id != clipId }
                 .map { if (it.start > clip.start) it.copy(start = it.start - clip.duration) else it },
         )
-    }.normalized()
+    }.withoutEmptied(layer).normalized()
 }
 
 /** Klibi hemen ardına, orada yer yoksa hemen üstte açılan yeni katmanda aynı konuma kopyalar. */
@@ -376,6 +377,13 @@ fun Project.setText(clipId: Long, content: TextContent): Project {
 
 private fun Project.editable(clipId: Long): Clip? =
     layerOf(clipId)?.takeUnless { it.locked }?.clips?.first { it.id == clipId }
+
+/**
+ * Son klibi taşınan ya da silinen [source] katmanını kaldırır; ekranda boş satırlar birikmez.
+ * Kullanıcının açtığı ve henüz hiçbir şey koymadığı katmanlara dokunulmaz.
+ */
+private fun Project.withoutEmptied(source: Layer): Project =
+    copy(layers = layers.filterNot { it.id == source.id && it.clips.isEmpty() })
 
 private fun Project.replace(clipId: Long, clip: Clip): Project = replace(clipId, listOf(clip))
 
