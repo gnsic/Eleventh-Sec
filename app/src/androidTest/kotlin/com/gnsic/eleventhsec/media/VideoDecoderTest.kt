@@ -1,8 +1,14 @@
 package com.gnsic.eleventhsec.media
 
 import android.graphics.Color
+import android.graphics.SurfaceTexture
+import android.media.MediaCodecInfo.CodecCapabilities
+import android.media.MediaCodecInfo.CodecProfileLevel
+import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
+import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gnsic.eleventhsec.TestMedia
@@ -16,6 +22,8 @@ import kotlin.math.sin
 import kotlin.random.Random
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -155,6 +163,61 @@ class VideoDecoderTest {
         screen.assertPixel(200, 17, Color.BLACK, 30)
         assertTrue(Color.red(screen.pixel(20, 40)) > 200 && Color.blue(screen.pixel(20, 40)) < 60)
         assertTrue(Color.blue(screen.pixel(20, 140)) > 200 && Color.red(screen.pixel(20, 140)) < 60)
+    }
+
+    /** Telefonların çözücüleri bazı istekleri reddeder; aynı çözücü sade ayarla açılabiliyorsa o kullanılır. */
+    @Test
+    fun refusedSettingsAreSkipped() {
+        val (extractor, format) = openTrack(context, TestMedia.uri("n30.mp4"), "video/")
+        extractor.release()
+        val refused = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, -1, -1)
+        val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(
+            MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 320, 180),
+        )
+        val texture = SurfaceTexture(false)
+        val surface = Surface(texture)
+        try {
+            val codec = VideoDecoder.start(listOf("boyle.bir.cozucu.yok", name), listOf(refused, format), surface)
+            assertEquals(name, codec.name)
+            codec.release()
+            assertThrows(Exception::class.java) { VideoDecoder.start(listOf(name), listOf(refused), surface) }
+        } finally {
+            surface.release()
+            texture.release()
+        }
+    }
+
+    /** Ağır çekim videoyu gerçek hızında çözemeyen donanım, yazılım çözücüden yine de hızlıdır. */
+    @Test
+    fun highFrameRateDoesNotRuleOutTheHardwareDecoder() {
+        val capabilities = CodecCapabilities.createFromProfileLevel(
+            MediaFormat.MIMETYPE_VIDEO_AVC, CodecProfileLevel.AVCProfileHigh, CodecProfileLevel.AVCLevel41,
+        )
+        val slowMotion = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 1920, 1080)
+        slowMotion.setInteger(MediaFormat.KEY_FRAME_RATE, 240)
+        assertTrue(VideoDecoder.fits(capabilities, slowMotion))
+        assertEquals(240, slowMotion.getInteger(MediaFormat.KEY_FRAME_RATE))
+        assertFalse(VideoDecoder.fits(capabilities, MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 7680, 4320)))
+    }
+
+    @Test
+    fun plainSettingsLeaveOutWhatDecodersRefuse() {
+        val source = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, 3840, 2160).apply {
+            setInteger(MediaFormat.KEY_FRAME_RATE, 240)
+            setInteger(MediaFormat.KEY_ROTATION, 90)
+            setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG)
+        }
+        for (realtime in listOf(true, false)) {
+            val (best, plain) = VideoDecoder.formats(source, realtime)
+            assertEquals(240, best.getInteger(MediaFormat.KEY_FRAME_RATE))
+            assertEquals("düşük öncelik çözmeyi yavaşlatır", realtime, best.containsKey(MediaFormat.KEY_PRIORITY))
+            assertFalse(plain.containsKey(MediaFormat.KEY_FRAME_RATE))
+            assertFalse(plain.containsKey(MediaFormat.KEY_PRIORITY))
+            for (format in listOf(best, plain)) {
+                assertEquals("döndürme iki kez uygulanmamalı", 0, format.getInteger(MediaFormat.KEY_ROTATION))
+                assertEquals("kare atlanmamalı", 0, format.getInteger("allow-frame-drop"))
+            }
+        }
     }
 
     @Test

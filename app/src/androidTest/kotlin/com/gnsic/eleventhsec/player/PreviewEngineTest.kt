@@ -203,6 +203,39 @@ class PreviewEngineTest {
         waitShown(15)
     }
 
+    /** [rounds] kez açar, [use] sonrasında kapatır; hiçbir iş parçacığı çökmemeli. */
+    private fun openAndClose(project: Project, rounds: Int, use: (PreviewEngine) -> Unit) {
+        val crashes = CopyOnWriteArrayList<Throwable>()
+        val handler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crashes += e }
+        try {
+            repeat(rounds) {
+                val engine = open(project)
+                use(engine)
+                this.engine = null
+                main { engine.close() }
+                waitFor("çizimin durması") { Thread.getAllStackTraces().keys.none { it.name == "preview" } }
+            }
+            assertEquals(emptyList<Throwable>(), crashes)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(handler)
+        }
+    }
+
+    /** Ekran, görseller yüklenirken kapatılabilir; yükleyici çizimin altından çekilmemeli. */
+    @Test
+    fun closingWhileImagesLoadIsSafe() {
+        val image = MediaProbe.probe(context, TestMedia.uri("quad.png"))!!
+        openAndClose(Project("p", "Test", 320, 180, FrameRate.FPS_30).insertMedia(listOf(image), 0, null)!!.project, 5) {}
+    }
+
+    @Test
+    fun closingWhilePlayingIsSafe() = openAndClose(project(), 15) { engine ->
+        positions.clear()
+        main { engine.play() }
+        waitFor("oynatma") { positions.lastOrNull().let { it != null && it > 2 } }
+    }
+
     @Test
     fun surfaceCanDisappearAndReturn() {
         val engine = open(project())

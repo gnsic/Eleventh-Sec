@@ -3,7 +3,6 @@ package com.gnsic.eleventhsec.media
 import android.content.Context
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
-import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecList
 import android.media.MediaExtractor
@@ -209,7 +208,8 @@ class VideoDecoder(
         times = FrameTimes(openTrack(context, uri, "video/").first)
         val (source, format) = openTrack(context, uri, "video/")
         extractor = source
-        codec = start(format)
+        val names = decoders(format) // Dolby Vision'da biçimi uyumlu katmana çevirebilir.
+        codec = start(names, formats(format, realtime), surface)
     }
 
     private fun serve(r: Request) {
@@ -290,36 +290,7 @@ class VideoDecoder(
         }
     }
 
-    /** Önce donanım, olmazsa yazılım çözücüyü başlatır. */
-    private fun start(format: MediaFormat): MediaCodec {
-        // Döndürmeyi kendimiz uygularız; çözücülerin davranışı aygıttan aygıta değişir.
-        format.setInteger(MediaFormat.KEY_ROTATION, 0)
-        format.setInteger(MediaFormat.KEY_PRIORITY, if (realtime) 0 else 1)
-        // Her kare tüketilene kadar beklesin; Android 10+ aksi halde kare atlayabilir.
-        format.setInteger("allow-frame-drop", 0)
-        if (Build.VERSION.SDK_INT >= 31 && format.isHdr) {
-            format.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
-        }
-        var error: Exception? = null
-        for (name in decoders(format)) {
-            val codec = try {
-                MediaCodec.createByCodecName(name)
-            } catch (e: Exception) {
-                error = e
-                continue
-            }
-            try {
-                codec.configure(format, surface, null, 0)
-                codec.start()
-                return codec
-            } catch (e: Exception) {
-                codec.release()
-                error = e
-            }
-        }
-        throw error ?: IOException("${format.getString(MediaFormat.KEY_MIME)} için çözücü yok")
-    }
-
+    /** Kullanılabilecek çözücüler: önce donanım, sonra yazılım. */
     private fun decoders(format: MediaFormat): List<String> {
         val mime = format.getString(MediaFormat.KEY_MIME)!!
         val found = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { codec ->
@@ -334,8 +305,9 @@ class VideoDecoder(
             format.removeKey(MediaFormat.KEY_LEVEL)
             return decoders(format)
         }
-        fun supports(codec: MediaCodecInfo) = codec.getCapabilitiesForType(mime).isFormatSupported(format)
-        return found.sortedWith(compareBy({ !supports(it) }, { !it.isHardwareAccelerated })).map { it.name }
+        return found.sortedWith(
+            compareBy({ !fits(it.getCapabilitiesForType(mime), format) }, { !it.isHardwareAccelerated }),
+        ).map { it.name }
     }
 
     companion object {
@@ -346,6 +318,49 @@ class VideoDecoder(
 
         /** Oynatma yetişmezse atlanacak anahtar kareler bu kadar önden aranır. */
         private const val LOOK_AHEAD_US = 2_000_000L
+
+        /** Boyutu ve profili çözebilir mi? Kare hızına bakılmaz: 240 fps videoda yavaş kalan donanım da yazılımdan hızlıdır. */
+        internal fun fits(capabilities: CodecCapabilities, format: MediaFormat): Boolean =
+            capabilities.isFormatSupported(MediaFormat(format).apply { removeKey(MediaFormat.KEY_FRAME_RATE) })
+
+        /** Denenecek ayarlar, en iyiden en uyumluya. Bazı telefonlar yüksek kare hızını ya da renk dönüşümünü reddeder. */
+        internal fun formats(source: MediaFormat, realtime: Boolean): List<MediaFormat> {
+            val plain = MediaFormat(source).apply {
+                // Döndürmeyi kendimiz uygularız; çözücülerin davranışı aygıttan aygıta değişir.
+                setInteger(MediaFormat.KEY_ROTATION, 0)
+                // Her kare tüketilene kadar beklesin; Android 10+ aksi halde kare atlayabilir.
+                setInteger("allow-frame-drop", 0)
+                removeKey(MediaFormat.KEY_FRAME_RATE)
+            }
+            val best = MediaFormat(source).apply {
+                setInteger(MediaFormat.KEY_ROTATION, 0)
+                setInteger("allow-frame-drop", 0)
+                // Dışa aktarmada öncelik verilmez: "gerçek zamanlı değil" demek birçok telefonda çözmeyi yavaşlatır.
+                if (realtime) setInteger(MediaFormat.KEY_PRIORITY, 0)
+                if (Build.VERSION.SDK_INT >= 31 && isHdr) {
+                    setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+                }
+            }
+            return listOf(best, plain)
+        }
+
+        /** [names] içinden [formats] ayarlarından biriyle başlayabilen ilk çözücü. */
+        internal fun start(names: List<String>, formats: List<MediaFormat>, surface: Surface): MediaCodec {
+            var error: Exception? = null
+            for (name in names) for (format in formats) {
+                var codec: MediaCodec? = null
+                try {
+                    codec = MediaCodec.createByCodecName(name)
+                    codec.configure(format, surface, null, 0)
+                    codec.start()
+                    return codec
+                } catch (e: Exception) {
+                    codec?.release()
+                    error = e
+                }
+            }
+            throw error ?: IOException("bu video biçimi için çözücü yok")
+        }
 
         private val MediaFormat.isHdr: Boolean
             get() = int(MediaFormat.KEY_COLOR_TRANSFER) in

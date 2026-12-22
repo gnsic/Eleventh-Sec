@@ -175,10 +175,11 @@ class PreviewEngine(private val context: Context, project: Project, private val 
             attach(null, 0, 0)
             renderer.close()
             egl.close()
+            // İkisini de çizim iş parçacığı kullanır; başka yerden kapatmak onunla yarışır.
+            loader.shutdown()
+            audio.close()
             thread.quitSafely()
         }
-        audio.close()
-        loader.shutdown()
     }
 
     private fun onClock(frame: Int) {

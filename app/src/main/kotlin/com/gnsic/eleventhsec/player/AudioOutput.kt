@@ -23,6 +23,8 @@ import com.gnsic.eleventhsec.media.AudioFeed
  * Projenin sesini çalar ve o an hoparlörden duyulan konumu bildirir; görüntü bu konumu izler.
  * Projede ses olmasa da sessizlik çalınır, böylece saat hep aynı yoldan gelir. Ses çözücüler
  * duraklatınca açık kalır, yeniden oynatma beklemeden başlar. [onLost]: ses aygıtı kayboldu.
+ *
+ * [play], [stop], [heard] ve [close] hep aynı iş parçacığından çağrılmalıdır.
  */
 class AudioOutput(
     private val context: Context,
@@ -35,7 +37,6 @@ class AudioOutput(
     @Volatile
     private var project: Project? = null
 
-    @Volatile
     private var session: Session? = null
 
     // Ses iş parçacığı
