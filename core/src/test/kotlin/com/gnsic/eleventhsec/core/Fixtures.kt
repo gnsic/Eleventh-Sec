@@ -6,8 +6,11 @@ import com.gnsic.eleventhsec.core.model.AssetKind
 import com.gnsic.eleventhsec.core.model.Clip
 import com.gnsic.eleventhsec.core.model.LayerKind
 import com.gnsic.eleventhsec.core.model.Project
-import com.gnsic.eleventhsec.core.model.maxDuration
+import com.gnsic.eleventhsec.core.model.UNITS_PER_FRAME
 import com.gnsic.eleventhsec.core.model.assetId
+import com.gnsic.eleventhsec.core.model.frames
+import com.gnsic.eleventhsec.core.model.maxDuration
+import com.gnsic.eleventhsec.core.plan.AudioPlanner
 import com.gnsic.eleventhsec.core.time.FrameRate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,6 +37,36 @@ fun sequence(count: Int, rate: FrameRate = FrameRate.FPS_30, seconds: Double = 1
     emptyProject(rate).insertMedia(List(count) { video("v$it.mp4", seconds) }, at = 0, layerId = null)!!.project
 
 val Project.clips: List<Clip> get() = layers.flatMap { it.clips }
+
+/**
+ * Duyulan ses, kare kare: "çizelge karesi, dosya, dosyadaki konum, hız" → karenin başındaki ve sonundaki kazanç.
+ * Dosyanın dışına düşen kareler sessizdir, sayılmaz.
+ */
+private fun Project.heard(): Map<String, Pair<Float, Float>> {
+    val heard = sortedMapOf<String, Pair<Float, Float>>()
+    for (run in AudioPlanner.plan(this)) {
+        val end = assets.getValue(run.assetId).frames(frameRate).toLong() * UNITS_PER_FRAME
+        for (frame in run.startFrame until run.endFrame) {
+            val source = run.sourceAtStart + (frame - run.startFrame).toLong() * run.speedPct
+            if (source !in 0 until end) continue
+            // Aynı sesin aynı yeri iki katmanda birden çalıyorsa kazançlar toplanır.
+            heard.merge("%06d: %d @%d %%%d".format(frame, run.assetId, source, run.speedPct), run.gainStart(frame) to run.gainEnd(frame)) { a, b ->
+                a.first + b.first to a.second + b.second
+            }
+        }
+    }
+    return heard
+}
+
+fun assertSoundsSame(expected: Project, actual: Project) {
+    val before = expected.heard()
+    val after = actual.heard()
+    assertEquals("duyulan kareler", before.keys.joinToString("\n"), after.keys.joinToString("\n"))
+    for ((at, gain) in before) {
+        assertEquals("$at başındaki kazanç", gain.first, after.getValue(at).first, 1e-4f)
+        assertEquals("$at sonundaki kazanç", gain.second, after.getValue(at).second, 1e-4f)
+    }
+}
 
 /** Her düzenlemeden sonra doğru kalması gereken kurallar. */
 fun Project.assertValid() {

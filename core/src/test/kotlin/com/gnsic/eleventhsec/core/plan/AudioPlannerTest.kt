@@ -1,5 +1,6 @@
 package com.gnsic.eleventhsec.core.plan
 
+import com.gnsic.eleventhsec.core.assertSoundsSame
 import com.gnsic.eleventhsec.core.clips
 import com.gnsic.eleventhsec.core.edit.detachAudio
 import com.gnsic.eleventhsec.core.edit.insertMedia
@@ -10,6 +11,8 @@ import com.gnsic.eleventhsec.core.edit.setSpeed
 import com.gnsic.eleventhsec.core.edit.setTransition
 import com.gnsic.eleventhsec.core.edit.split
 import com.gnsic.eleventhsec.core.edit.toggleKeyframe
+import com.gnsic.eleventhsec.core.edit.trimEnd
+import com.gnsic.eleventhsec.core.edit.trimStart
 import com.gnsic.eleventhsec.core.edit.updateLayer
 import com.gnsic.eleventhsec.core.emptyProject
 import com.gnsic.eleventhsec.core.image
@@ -91,5 +94,29 @@ class AudioPlannerTest {
         assertEquals(0f, x.gainEnd(34), 1e-6f)
         assertEquals(0f, y.gainStart(25), 1e-6f)
         for (f in 25 until 35) assertEquals(1f, x.gainStart(f) * x.gainStart(f) + y.gainStart(f) * y.gainStart(f), 1e-5f)
+    }
+
+    @Test
+    fun `gecisteki sesi ayirmak duyulani degistirmez`() {
+        val whole = sequence(2, seconds = 2.0)
+        val layer = whole.layers.single().id
+        val (a, b) = whole.clips.map { it.id }
+        // Kesmenin iki yanında da kaynağın devamı var: geçişte iki ses de klibinin dışına taşar.
+        val trimmed = whole.trimEnd(a, 50).trimStart(b, 70).move(b, layer, 50)
+        for (p in listOf(whole, trimmed)) {
+            // Geçiş olan uçta solma uygulanmaz; ayrılan seste de ortaya çıkmamalı.
+            val t = p.setFade(a, 0, 20).setFade(b, 20, 0).setTransition(b, TransitionType.CROSSFADE, 11)
+            val first = t.detachAudio(a)!!.project
+            assertSoundsSame(t, first)
+            assertSoundsSame(t, t.detachAudio(b)!!.project)
+            assertSoundsSame(t, first.detachAudio(b)!!.project)
+        }
+    }
+
+    @Test
+    fun `ayrilan ses susturulmus katmana dusmez`() {
+        val p = sequence(1).insertMedia(listOf(sound()), 1000, null)!!.project
+        val muted = p.updateLayer(p.layers.last().id) { it.copy(muted = true) }
+        assertSoundsSame(muted, muted.detachAudio(muted.clips.first().id)!!.project)
     }
 }

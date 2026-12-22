@@ -82,10 +82,11 @@ data class TextStyle(
 
 /**
  * Açılma ya da kararma. [hidden], bölme sonrası klibin dışında kalan kare sayısıdır:
- * solmanın ortasından bölünen klipte görüntü değişmeden kalır.
+ * solmanın ortasından bölünen klipte görüntü değişmeden kalır. [equalPower] yalnızca sestedir:
+ * geçişte biri kısılıp öteki açılan iki sesin toplam gücü sabit kalsın diye kazanç eğri ilerler.
  */
 @Serializable
-data class Fade(val length: Int = 0, val hidden: Int = 0) {
+data class Fade(val length: Int = 0, val hidden: Int = 0, val equalPower: Boolean = false) {
     /** Klip ucuna [distance] kare uzaktaki karenin çarpanı. */
     fun factor(distance: Int): Float {
         val i = distance + hidden

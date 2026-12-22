@@ -135,11 +135,10 @@ fun Project.split(clipId: Long, at: Int): Created? {
         fadeIn = if (clip.transitionIn != null) Fade() else clip.fadeIn.copy(hidden = clip.fadeIn.hidden + k),
         transitionIn = null,
     )
-    val nextTransition = layerOf(clipId)!!.clips.firstOrNull { it.start == clip.end }?.transitionIn
     val left = clip.copy(
         duration = k,
         speedSpan = 0,
-        fadeOut = if (nextTransition != null) Fade() else clip.fadeOut.copy(hidden = clip.fadeOut.hidden + right.duration),
+        fadeOut = if (transitionOut(clip) != null) Fade() else clip.fadeOut.copy(hidden = clip.fadeOut.hidden + right.duration),
     )
     return Created(copy(nextId = nextId + 1).replace(clipId, listOf(left, right)).normalized(), right.id)
 }
@@ -178,6 +177,10 @@ private fun Project.previousEnd(clip: Clip): Int =
 
 private fun Project.nextStart(clip: Clip): Int =
     layerOf(clip.id)!!.clips.firstOrNull { it.start > clip.start }?.start ?: Int.MAX_VALUE
+
+/** Klipten sağındaki bitişik klibe geçiş. */
+private fun Project.transitionOut(clip: Clip): Transition? =
+    layerOf(clip.id)!!.clips.firstOrNull { it.start == clip.end }?.transitionIn
 
 // --- taşıma, silme, çoğaltma ------------------------------------------------
 
@@ -345,26 +348,35 @@ fun Project.setTransition(clipId: Long, type: TransitionType?, duration: Int): P
     return replace(clipId, clip.copy(transitionIn = transition)).normalized()
 }
 
-/** Videonun sesini aynı aralıkta bağımsız bir ses klibine ayırır ve videoyu susturur. */
+/**
+ * Videonun sesini bağımsız bir ses klibine ayırır ve videoyu susturur. Duyulan değişmez: geçişte klibin
+ * dışına taşan ses, kaynağın yettiği kadarıyla ve geçişteki solmasıyla birlikte yeni klibe girer.
+ */
 fun Project.detachAudio(clipId: Long): Created? {
     val clip = editable(clipId) ?: return null
     val asset = (clip.content as? VideoContent)?.let { assets[it.assetId] } ?: return null
     if (!asset.hasAudio) return null
+    val transitionOut = transitionOut(clip)
+    val fadeIn = clip.transitionIn?.soundIn ?: clip.fadeIn
+    val fadeOut = transitionOut?.soundOut ?: clip.fadeOut
+    val before = if (clip.transitionIn == null) 0 else minOf(fadeIn.hidden.toLong(), clip.sourceIn / clip.speedPct).toInt()
+    val after = if (transitionOut == null) 0 else minOf(fadeOut.hidden, maxDuration(clip) - clip.duration)
     val audio = Clip(
         id = nextId,
-        start = clip.start,
-        duration = clip.duration,
+        start = clip.start - before,
+        duration = before + clip.duration + after,
         content = AudioContent(asset.id),
-        sourceIn = clip.sourceIn,
+        sourceIn = clip.sourceAt(-before),
         speedPct = clip.speedPct,
-        speedSpan = clip.speedSpan,
-        props = clip.props.filterKeys { it == Property.VOLUME },
-        fadeIn = clip.fadeIn,
-        fadeOut = clip.fadeOut,
+        speedSpan = if (before + after == 0) clip.speedSpan else 0,
+        props = clip.props.filterKeys { it == Property.VOLUME }.shifted(before),
+        fadeIn = fadeIn.copy(hidden = fadeIn.hidden - before),
+        fadeOut = fadeOut.copy(hidden = fadeOut.hidden - after),
     )
     val muted = clip.copy(props = clip.props + (Property.VOLUME to Animated(0f)))
     val free = layers.firstOrNull { layer ->
-        layer.kind == LayerKind.AUDIO && !layer.locked && layer.clips.none { it.start < audio.end && it.end > audio.start }
+        layer.kind == LayerKind.AUDIO && !layer.locked && !layer.muted &&
+            layer.clips.none { it.start < audio.end && it.end > audio.start }
     }
     return Created(copy(nextId = nextId + 1).replace(clipId, muted).place(listOf(audio), free?.id).normalized(), audio.id)
 }

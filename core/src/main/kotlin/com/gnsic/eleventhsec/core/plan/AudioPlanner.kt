@@ -6,10 +6,8 @@ import com.gnsic.eleventhsec.core.model.Fade
 import com.gnsic.eleventhsec.core.model.Layer
 import com.gnsic.eleventhsec.core.model.Project
 import com.gnsic.eleventhsec.core.model.Property
-import com.gnsic.eleventhsec.core.model.Transition
 import com.gnsic.eleventhsec.core.model.assetId
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 
 /** Çalma ya da dışa aktarma sırasında aynı okuyucunun sürdürülebileceğini gösteren kimlik. */
@@ -37,22 +35,17 @@ class AudioRun internal constructor(
 
     private fun partAt(frame: Int): Part = parts.lastOrNull { it.clip.start <= frame } ?: parts.first()
 
-    internal class Part(val clip: Clip, private val head: Transition?, private val tail: Transition?) {
+    internal class Part(val clip: Clip, private val fadeIn: Fade, private val fadeOut: Fade) {
         fun gain(boundary: Int): Float {
             val local = boundary - clip.start
-            var gain = clip[Property.VOLUME].at(local)
-            gain *= if (head == null) clip.fadeIn.ramp(local)
-            else sin(head.progress(boundary, clip.start) * QUARTER_TURN)
-            gain *= if (tail == null) clip.fadeOut.ramp(clip.duration - local)
-            else cos(tail.progress(boundary, clip.end) * QUARTER_TURN)
-            return gain
+            return clip[Property.VOLUME].at(local) * fadeIn.ramp(local) * fadeOut.ramp(clip.duration - local)
         }
 
-        private fun Fade.ramp(distance: Int): Float =
-            if (length == 0) 1f else ((distance + hidden).toFloat() / length).coerceIn(0f, 1f)
-
-        private fun Transition.progress(boundary: Int, cut: Int): Float =
-            ((boundary - (cut - framesBefore)).toFloat() / duration).coerceIn(0f, 1f)
+        private fun Fade.ramp(distance: Int): Float {
+            if (length == 0) return 1f
+            val t = ((distance + hidden).toFloat() / length).coerceIn(0f, 1f)
+            return if (equalPower) sin(t * QUARTER_TURN) else t
+        }
     }
 
     private companion object {
@@ -88,7 +81,8 @@ object AudioPlanner {
             val previous = parts.lastOrNull()?.clip
             if (previous != null && !(clip.audible(project) && clip.continues(previous))) flush(clip)
             if (clip.audible(project)) {
-                parts += AudioRun.Part(clip, clip.transitionIn, layer.clips.getOrNull(i + 1)?.transitionIn)
+                val next = layer.clips.getOrNull(i + 1)
+                parts += AudioRun.Part(clip, clip.transitionIn?.soundIn ?: clip.fadeIn, next?.transitionIn?.soundOut ?: clip.fadeOut)
             }
         }
         flush(null)
