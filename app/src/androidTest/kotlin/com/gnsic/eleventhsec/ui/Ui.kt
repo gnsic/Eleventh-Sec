@@ -157,11 +157,18 @@ class Ui {
         val down = SystemClock.uptimeMillis()
         send(down, MotionEvent.ACTION_DOWN, listOf(from))
         if (holdMs > 0) SystemClock.sleep(holdMs)
-        for (i in 1..steps) send(down, MotionEvent.ACTION_MOVE, listOf(between(from, to, i / steps.toFloat())))
-        // Hız sıfırlansın; bırakınca savrulma olmasın.
-        if (steps > 0) repeat(3) {
+        // Olaylar gerçek ekrandaki gibi 10 ms arayla: Android, ekran tazelenirken parmağın gideceği yeri tahmin edip
+        // birkaç piksel ileriyi bildirir. Yavaş emülatörde de aynısı olsun.
+        val start = SystemClock.uptimeMillis()
+        for (i in 1..steps) {
+            val at = minOf(start + i * 10, SystemClock.uptimeMillis())
+            send(down, MotionEvent.ACTION_MOVE, listOf(between(from, to, i / steps.toFloat())), at = at)
+        }
+        // Parmak aynı noktada kalırsa son tahmin hiç düzeltilmez; gerçek parmak gibi yavaşça yerine otursun.
+        // Hız da sıfırlanır, bırakınca savrulma olmaz.
+        if (steps > 0) for (away in 2 downTo 0) {
             SystemClock.sleep(60)
-            send(down, MotionEvent.ACTION_MOVE, listOf(to))
+            send(down, MotionEvent.ACTION_MOVE, listOf(PointF(to.x + away, to.y)))
         }
         beforeRelease()
         send(down, MotionEvent.ACTION_UP, listOf(to))
@@ -185,7 +192,7 @@ class Ui {
 
     private fun between(a: PointF, b: PointF, t: Float) = PointF(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
 
-    private fun send(down: Long, action: Int, points: List<PointF>, wait: Boolean = true) {
+    private fun send(down: Long, action: Int, points: List<PointF>, wait: Boolean = true, at: Long = SystemClock.uptimeMillis()) {
         val properties = Array(points.size) { i ->
             MotionEvent.PointerProperties().apply {
                 id = i
@@ -201,7 +208,7 @@ class Ui {
             }
         }
         val event = MotionEvent.obtain(
-            down, SystemClock.uptimeMillis(), action, points.size, properties, coords, 0, 0, 1f, 1f, 0, 0,
+            down, at, action, points.size, properties, coords, 0, 0, 1f, 1f, 0, 0,
             InputDevice.SOURCE_TOUCHSCREEN, 0,
         )
         check(automation.injectInputEvent(event, wait)) { "dokunma gönderilemedi" }
