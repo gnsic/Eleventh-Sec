@@ -111,7 +111,8 @@ class TimelineView(context: Context, private var project: Project, private val l
         val revealed = selection != this.selection
         this.project = project
         this.selection = selection
-        if (!isTrimming) limitPlayhead()
+        // Kırparken sınır geri çekilmez ama uzayan kliple ilerler: kenarda bekleyen parmak kaydırmayı sürdürür.
+        if (isTrimming) scroller.maxFrame = maxOf(scroller.maxFrame, project.duration) else limitPlayhead()
         geometry.clampScroll(project.layers.size)
         if (revealed) revealSelection()
         contentDescription = resources.getQuantityString(R.plurals.timeline_layers, project.layers.size, project.layers.size)
@@ -194,9 +195,7 @@ class TimelineView(context: Context, private var project: Project, private val l
         }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
-            if (mode == Mode.IDLE) {
-                mode = if (abs(e2.y - (e1?.y ?: e2.y)) > abs(e2.x - (e1?.x ?: e2.x))) Mode.ROWS else Mode.SCRUB
-            }
+            if (mode == Mode.IDLE) startDrag(e2.x - downX, e2.y - downY)
             if (mode == Mode.SCRUB) scrollBy(distanceX)
             if (mode == Mode.ROWS) {
                 geometry.scrollY += distanceY
@@ -247,8 +246,6 @@ class TimelineView(context: Context, private var project: Project, private val l
             MotionEvent.ACTION_POINTER_UP -> span = 0f
             MotionEvent.ACTION_MOVE -> {
                 if (mode == Mode.ZOOM && event.pointerCount > 1) zoom(event)
-                val hit = pressed
-                if (mode == Mode.SCRUB && hit is Hit.Edge) startTrim(hit)
                 if (mode == Mode.TRIM || mode == Mode.MOVE) {
                     drag()
                     autoScroll.start()
@@ -302,8 +299,15 @@ class TimelineView(context: Context, private var project: Project, private val l
 
     private fun isLocked(clipId: Long) = project.layerOf(clipId)?.locked != false
 
-    private fun startTrim(edge: Hit.Edge) {
-        if (!isLocked(edge.clipId)) begin(Mode.TRIM, edge.clipId)
+    /** Parmak dokunuş sayılmayacak kadar oynadı; ne yapacağını tuttuğu yer ve ilk yönü belirler. */
+    private fun startDrag(dx: Float, dy: Float) {
+        val hit = pressed
+        when {
+            abs(dy) > abs(dx) -> mode = Mode.ROWS
+            // Kaydırma hiç başlamaz: kafa, klibin ucu çekilirken bırakıldığı karede durmalı.
+            hit is Hit.Edge && !isLocked(hit.clipId) -> begin(Mode.TRIM, hit.clipId)
+            else -> mode = Mode.SCRUB
+        }
     }
 
     private fun startMove(clipId: Long) {

@@ -140,7 +140,7 @@ class EditorScreenTest {
         val right = clips[1]
         seek(right.end)
         ui.drag(at(right.end, 0, dx = 12f), at(right.end - 30, 0, dx = 12f)) { ui.shot("11-kirpma") }
-        assertTrue("kısaldı: ${clips[1].duration}", clips[1].duration in right.duration - 35..right.duration - 25)
+        assertEquals("parmağın gittiği kadar kısalır", right.duration - 30, clips[1].duration)
         val trimmed = clips[1].end
 
         // Basılı tutup üst satıra taşı: yeni katman açılır.
@@ -169,11 +169,40 @@ class EditorScreenTest {
         ui.tap(at(20, 0).x, at(20, 0).y)
         seek(clip.end)
         ui.drag(at(clip.end, 0, dx = 12f), at(clip.end - 30, 0, dx = 12f), holdMs = 900)
-        assertTrue("kırpılmadı: ${clips.single().duration}", clips.single().duration in clip.duration - 35..clip.duration - 25)
+        assertEquals("parmağın gittiği kadar kırpılır", clip.duration - 30, clips.single().duration)
         seek(0)
         val empty = at(0, 1)
         ui.drag(empty, PointF(empty.x - 300, empty.y), holdMs = 900)
         assertTrue("kaymadı: ${editor!!.frame}", ui.main { editor!!.frame } > 10)
+    }
+
+    /** Kesilecek yere gidip klibin ucunu oraya çekmek: parmağın ilk hareketi kafayı o kareden uzaklaştırmamalı. */
+    @Test
+    fun trimmingToThePlayheadDoesNotMoveIt() {
+        open { it.insertMedia(listOf(probe("quad.png")), 0, null)!!.project }
+        val clip = clips.single()
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        seek(clip.end - 40)
+        ui.drag(at(clip.end, 0, dx = 12f), at(clip.end - 39, 0, dx = 12f))
+        assertEquals("kafa yerinde durur", clip.end - 40, ui.main { editor!!.frame })
+        assertEquals("klip kafada biter", clip.end - 40, clips.single().end)
+    }
+
+    /** Görselin ve metnin süresi ucundan çekilerek uzatılır; kenarda bekleyen parmak projenin sonunda takılmamalı. */
+    @Test
+    fun holdingAtTheEdgeKeepsExtendingTheLastClip() {
+        open { it.insertMedia(listOf(probe("quad.png")), 0, null)!!.project }
+        val clip = clips.single()
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        seek(clip.end)
+        val handle = at(clip.end, 0, dx = 12f)
+        val edge = ui.view<TimelineView>(editor!!).let { ui.onScreen(it, it.width - 8f, 0f).x }
+        ui.drag(handle, PointF(edge, handle.y)) {
+            ui.waitUntil("klip uzamayı bıraktı") { editor!!.project.duration > clip.end + 600 }
+        }
+        assertEquals("kafa projenin içinde", true, ui.main { editor!!.frame } in clip.end..project.duration)
+        ui.tap(R.string.undo)
+        assertEquals("uzatma tek adım", clip.end, clips.single().end)
     }
 
     @Test
