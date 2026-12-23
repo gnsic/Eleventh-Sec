@@ -4,7 +4,7 @@
     python3 tools/testmedia/verify.py build/device-tests/files
 
 Her karenin üzerindeki numara (bkz. make.py), kare aralığı ve seslerin başladığı örnek okunur; hepsi
-düzenlemede istenenle aynı olmalıdır. Beklenenler ExporterTest içindeki projelerdir.
+düzenlemede istenenle aynı olmalıdır. Beklenenler ExporterTest ve release-smoke.py içindeki projelerdir.
 """
 import array
 import json
@@ -115,6 +115,13 @@ def main():
         check("hevc.mp4: kareler sırayla", [number(picture, 320, 60) for picture in pictures(hevc, 320, 180)], list(range(12)))
     else:
         print("  – hevc.mp4 yok: cihazda H.265 kodlayıcı yok")
+    release = folder / "release.mp4"
+    if release.exists():
+        spacing(release, 120, 30)
+        check("release.mp4: ilk klibin kareleri sırayla",
+              [number(picture, 320, 60) for picture in pictures(release, 320, 180)[:55]], list(range(55)))
+    else:
+        print("  – release.mp4 yok: release-smoke.py çalıştırılmamış")
     if problems:
         raise SystemExit(f"{len(problems)} denetim başarısız")
 
