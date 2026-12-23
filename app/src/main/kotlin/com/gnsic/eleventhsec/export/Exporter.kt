@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
-enum class ExportFailure { EMPTY_PROJECT, NO_ENCODER, MEDIA_UNAVAILABLE, NO_SPACE, TOO_LARGE, TIME_LIMIT, OTHER }
+enum class ExportFailure { EMPTY_PROJECT, NO_ENCODER, MEDIA_UNAVAILABLE, SOUND_UNSUPPORTED, NO_SPACE, TOO_LARGE, TIME_LIMIT, OTHER }
 
 class ExportException(val reason: ExportFailure, val detail: String = "", cause: Throwable? = null) :
     Exception("$reason $detail", cause)
@@ -169,6 +169,7 @@ class Exporter(
                 await(renderer, prepared)
                 if (stopped) return
                 renderer.draw(prepared, upright?.framebuffer ?: 0, width, height)
+                renderer.stills.broken.firstOrNull()?.let { throw unavailable(it) }
                 if (upright != null) renderer.compositor.copyTurned(upright, 0)
                 egl.setPresentationTime(window, rate.frameToNs(frame))
                 if (!egl.swap(window)) throw ExportException(ExportFailure.OTHER, "eglSwapBuffers")
@@ -213,7 +214,9 @@ class Exporter(
     private fun encodeAudio(runs: List<AudioRun>) {
         val codec = createAudioEncoder()
         val mixer = Mixer(rate) { id ->
-            project.assets[id]?.let { AudioFeed.open(context, Uri.parse(it.uri)) }?.let(::SourceReader)
+            val asset = project.assets.getValue(id)
+            val feed = AudioFeed.open(context, Uri.parse(asset.uri)) ?: throw ExportException(ExportFailure.SOUND_UNSUPPORTED, asset.name)
+            SourceReader(feed)
         }
         try {
             mixer.setRuns(runs)

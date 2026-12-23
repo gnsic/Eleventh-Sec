@@ -8,9 +8,11 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.gnsic.eleventhsec.Breakage
 import com.gnsic.eleventhsec.TestMedia
 import com.gnsic.eleventhsec.core.model.TextContent
 import com.gnsic.eleventhsec.core.plan.ClipPlan
@@ -228,5 +230,27 @@ class VideoDecoderTest {
             assertTrue(decoder.failure != null)
             assertTrue(System.nanoTime() - start < 5_000_000_000)
         }
+    }
+
+    /** Boştaki çözücünün öldüğü çok sonra fark edilebilir; o ana kadar dokusu GL tarafının altından çekilmemeli. */
+    @Test
+    fun theTextureOutlivesAFailedDecoder() {
+        val player = Player("n30.mp4")
+        assertEquals(10, player.numberAt(target(player, 10, FrameRate.FPS_30)))
+        val texture = VideoDecoder::class.java.getDeclaredField("surfaceTexture").apply { isAccessible = true }.get(player.decoder) as SurfaceTexture
+        fun waitUntil(seconds: Int, done: () -> Boolean): Boolean {
+            val end = SystemClock.uptimeMillis() + seconds * 1000
+            while (!done()) {
+                if (SystemClock.uptimeMillis() > end) return false
+                Thread.sleep(10)
+            }
+            return true
+        }
+        Breakage.kill(player.decoder)
+        player.decoder.request(target(player, 11, FrameRate.FPS_30))
+        assertTrue("bozulmadı", waitUntil(20) { player.decoder.failure != null })
+        assertFalse("doku kapatılmadan yok edildi", waitUntil(5) { texture.isReleased })
+        player.close()
+        assertTrue("doku bırakılmadı", waitUntil(20) { texture.isReleased })
     }
 }

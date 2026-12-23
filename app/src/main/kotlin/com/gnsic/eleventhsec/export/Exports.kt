@@ -74,6 +74,7 @@ object Exports {
 fun Context.describe(failure: ExportState.Failed): String = when (failure.reason) {
     ExportFailure.NO_ENCODER -> getString(R.string.export_error_encoder, failure.detail)
     ExportFailure.MEDIA_UNAVAILABLE -> getString(R.string.export_error_media, failure.detail)
+    ExportFailure.SOUND_UNSUPPORTED -> getString(R.string.export_error_sound, failure.detail)
     ExportFailure.NO_SPACE -> getString(R.string.export_error_space)
     ExportFailure.TOO_LARGE -> getString(R.string.export_error_large)
     ExportFailure.TIME_LIMIT -> getString(R.string.export_error_time)

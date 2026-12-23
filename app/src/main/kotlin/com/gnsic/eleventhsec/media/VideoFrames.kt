@@ -17,7 +17,6 @@ import com.gnsic.eleventhsec.gl.Compositor
 import com.gnsic.eleventhsec.gl.Gl
 import com.gnsic.eleventhsec.gl.GlImage
 import com.gnsic.eleventhsec.gl.RenderTarget
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -47,7 +46,8 @@ class VideoFrames(
         var cached: Cached? = null
     }
 
-    internal class Slot(val decoder: VideoDecoder) {
+    /** [failures]: açıldığı sırada dosyasının hata sayısı. */
+    internal class Slot(val decoder: VideoDecoder, val failures: Int) {
         var request: VideoDecoder.Request? = null
         var usedAt = 0L
         val asset get() = decoder.asset
@@ -96,6 +96,7 @@ class VideoFrames(
      */
     fun request(project: Project, plan: List<LayerPlan>, pixelScale: Float, browsing: Boolean = false): Shot {
         clock++
+        closeFailed()
         val needs = ArrayList<Need>()
         for (layer in plan) for (clip in layer.clips) need(project, clip, pixelScale)?.let(needs::add)
         val open = needs.filter { need ->
@@ -114,8 +115,9 @@ class VideoFrames(
         return Need(clip.clipId, asset, project.targetUs(clip), size, shown, (shown * size.height / size.width).toInt().coerceAtLeast(1))
     }
 
-    private fun assign(needs: List<Need>, browsing: Boolean) {
-        val free = slots.toMutableSet()
+    /** [busy]: aynı karedeki başka kliplerin kullandığı çözücüler; onlardan alınmaz. */
+    private fun assign(needs: List<Need>, browsing: Boolean, busy: Set<Slot> = emptySet()) {
+        val free = slots.filterTo(HashSet()) { it !in busy }
         val waiting = ArrayList<Need>()
         // Aynı dosyanın aynı karesini gösteren klipler tek çözücüyü paylaşır.
         val twins = needs.groupBy { it.asset to it.target }.values
@@ -171,20 +173,33 @@ class VideoFrames(
         if (slots.size >= MAX_OPEN) {
             free.filter { it !in reserved.values }.minByOrNull { it.usedAt }?.let(::close)
         }
-        val software = (failures[asset] ?: 0) > 0
-        val decoder = VideoDecoder(context, asset, realtime, arrivalHandler, software) {
+        val failed = failures[asset] ?: 0
+        val decoder = VideoDecoder(context, asset, realtime, arrivalHandler, preferSoftware = failed > 0) {
             lock.withLock {
                 changes++
                 changed.signalAll()
             }
         }
-        return Slot(decoder).also(slots::add)
+        return Slot(decoder, failed).also(slots::add)
     }
 
     private fun close(slot: Slot) {
         slots -= slot
         reserved.values.remove(slot)
         slot.decoder.close()
+    }
+
+    /**
+     * Hata veren çözücüleri kapatır. Kodek servisi çökünce hepsi birden ölür; aynı dosyanın birlikte açık olan
+     * çözücüleri bu yüzden tek hata sayılır.
+     */
+    private fun closeFailed() {
+        for (slot in slots.toList()) {
+            val failure = slot.decoder.failure ?: continue
+            val count = if (failure is UnreadableVideo) MAX_FAILURES else slot.failures + 1
+            failures[slot.asset] = maxOf(failures[slot.asset] ?: 0, count)
+            close(slot)
+        }
     }
 
     private fun closeIdle() {
@@ -194,6 +209,7 @@ class VideoFrames(
 
     /** [frame] karesinden sonraki [horizon] karede başlayacak videoların ilk karelerini şimdiden hazırlar. */
     fun anticipate(project: Project, frame: Int, horizon: Int) {
+        closeFailed()
         val upcoming = FramePlanner.upcomingVideos(project, frame, horizon)
         reserved.keys.retainAll(upcoming.mapTo(HashSet()) { it.clipId })
         for (clip in upcoming) {
@@ -217,22 +233,20 @@ class VideoFrames(
     private fun isReady(need: Need, shot: Shot): Boolean {
         if (need.cached != null) return true
         val slot = need.slot ?: return true
-        slot.decoder.failure?.let { failure ->
-            retry(need, slot, failure)
+        if (slot.decoder.failure != null) {
+            retry(need, shot)
             return need.slot == null
         }
         return slot.decoder.latch(need.request!!) { frame -> if (shot.browsing) store(need, slot, frame) }
     }
 
-    /** İlk hatada yazılım çözücü denenir; dosya hiç açılamıyorsa klip boş geçilir. */
-    private fun retry(need: Need, slot: Slot, failure: Exception) {
-        if (slot in slots) {
-            close(slot)
-            val permanent = failure is IOException || failure is SecurityException
-            failures[need.asset] = if (permanent) MAX_FAILURES else (failures[need.asset] ?: 0) + 1
-        }
+    /** Hatadan sonra önce yazılım çözücüsü denenir; dosya hiç açılamıyorsa klip boş geçilir. */
+    private fun retry(need: Need, shot: Shot) {
+        closeFailed()
         need.slot = null
-        if (!isBroken(need.asset)) assign(listOf(need), browsing = false)
+        if (isBroken(need.asset)) return
+        val others = shot.needs.filter { it.asset != need.asset || it.target != need.target }
+        assign(listOf(need), browsing = false, busy = others.mapNotNullTo(HashSet()) { it.slot })
     }
 
     /** [shot] hazır olana kadar en çok [timeoutMs] bekler. */

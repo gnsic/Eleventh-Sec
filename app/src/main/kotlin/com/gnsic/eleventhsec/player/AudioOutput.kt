@@ -11,6 +11,7 @@ import android.os.HandlerThread
 import android.os.Process
 import android.util.Log
 import com.gnsic.eleventhsec.core.audio.Mixer
+import com.gnsic.eleventhsec.core.audio.RecoveringSource
 import com.gnsic.eleventhsec.core.audio.SourceReader
 import com.gnsic.eleventhsec.core.model.Asset
 import com.gnsic.eleventhsec.core.model.Project
@@ -43,7 +44,9 @@ class AudioOutput(
     private var mixed: Project? = null
     private var assets: Map<Long, Asset> = emptyMap()
     private val mixer = Mixer(rate) { id ->
-        assets[id]?.let { AudioFeed.open(context, Uri.parse(it.uri)) }?.let(::SourceReader)
+        val uri = assets[id]?.let { Uri.parse(it.uri) }
+        fun open() = uri?.let { AudioFeed.open(context, it) }?.let(::SourceReader)
+        open()?.let { RecoveringSource(it, ::open) }
     }
 
     /** Çalarken yapılan düzenlemeler de birkaç yüz milisaniye içinde duyulur. */

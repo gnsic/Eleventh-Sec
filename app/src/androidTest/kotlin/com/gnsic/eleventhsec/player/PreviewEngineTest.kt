@@ -8,6 +8,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.gnsic.eleventhsec.Breakage
 import com.gnsic.eleventhsec.TestMedia
 import com.gnsic.eleventhsec.core.edit.insertMedia
 import com.gnsic.eleventhsec.core.edit.insertText
@@ -19,6 +20,7 @@ import com.gnsic.eleventhsec.core.model.Clip
 import com.gnsic.eleventhsec.core.model.Project
 import com.gnsic.eleventhsec.core.model.TextContent
 import com.gnsic.eleventhsec.core.time.FrameRate
+import com.gnsic.eleventhsec.media.AudioFeed
 import com.gnsic.eleventhsec.media.MediaProbe
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -258,6 +260,33 @@ class PreviewEngineTest {
         waitFor("oynatma") { positions.lastOrNull().let { it != null && it > 21 } }
         fail()
         waitForMore(5)
+        main { engine.pause() }
+    }
+
+    /** Android'in kodek servisi çalarken çökebilir; uygulama kapanmamalı, oynatma ve ses sürmeli. */
+    @Test
+    fun playbackSurvivesADeadAudioDecoder() = withoutCrashes {
+        val engine = open(project())
+        waitShown(0)
+        main { engine.play() }
+        waitFor("oynatma") { positions.lastOrNull().let { it != null && it > 5 } }
+        val sound = Handler((Thread.getAllStackTraces().keys.first { it.name == "audio-output" } as HandlerThread).looper)
+        fun feeds(use: (List<AudioFeed>) -> Unit) {
+            val done = CountDownLatch(1)
+            sound.post {
+                use(Breakage.audioFeeds(engine))
+                done.countDown()
+            }
+            assertTrue(done.await(20, TimeUnit.SECONDS))
+        }
+        lateinit var dead: AudioFeed
+        feeds {
+            dead = it.single()
+            Breakage.kill(dead)
+        }
+        val from = positions.last()
+        waitFor("bozulduktan sonra oynatma", 60) { positions.last() > from + 45 }
+        feeds { assertTrue("ses yeniden açılmadı", it.single() !== dead) }
         main { engine.pause() }
     }
 
