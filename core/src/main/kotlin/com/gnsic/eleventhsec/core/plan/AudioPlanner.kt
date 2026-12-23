@@ -91,9 +91,7 @@ object AudioPlanner {
 
     private fun Clip.audible(project: Project): Boolean {
         val asset = (if (content.timed) project.assets[assetId] else null) ?: return false
-        val volume = this[Property.VOLUME]
-        val silent = volume.keys.isEmpty() && volume.value <= 0f
-        return (content is AudioContent || asset.hasAudio) && !silent
+        return (content is AudioContent || asset.hasAudio) && !isSilent
     }
 
     private fun Clip.continues(left: Clip): Boolean = transitionIn == null && continuesSource(left)

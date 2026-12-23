@@ -87,6 +87,9 @@ data class TextStyle(
  */
 @Serializable
 data class Fade(val length: Int = 0, val hidden: Int = 0, val equalPower: Boolean = false) {
+    /** Bölmeden sonra klibin içinde kalan kare sayısı. */
+    val visible: Int get() = maxOf(length - hidden, 0)
+
     /** Klip ucuna [distance] kare uzaktaki karenin çarpanı. */
     fun factor(distance: Int): Float {
         val i = distance + hidden
@@ -118,6 +121,9 @@ data class Clip(
     operator fun get(property: Property): Animated = props[property] ?: Animated(property.default)
 
     operator fun contains(frame: Int): Boolean = frame in start until end
+
+    /** Ses düzeyi baştan sona sıfır. */
+    val isSilent: Boolean get() = this[Property.VOLUME].let { it.keys.isEmpty() && it.value <= 0f }
 
     /** Klibin başından [local] kare sonraki kaynak konumu, 1/[UNITS_PER_FRAME] kare. */
     fun sourceAt(local: Int): Long = if (content.timed) sourceIn + local.toLong() * speedPct else 0

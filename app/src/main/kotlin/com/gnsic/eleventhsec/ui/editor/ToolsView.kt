@@ -14,6 +14,7 @@ import com.gnsic.eleventhsec.R
 import com.gnsic.eleventhsec.core.edit.Selection
 import com.gnsic.eleventhsec.core.edit.addLayer
 import com.gnsic.eleventhsec.core.edit.delete
+import com.gnsic.eleventhsec.core.edit.canSplit
 import com.gnsic.eleventhsec.core.edit.detachAudio
 import com.gnsic.eleventhsec.core.edit.duplicate
 import com.gnsic.eleventhsec.core.edit.moveLayer
@@ -57,8 +58,8 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
     private var panel: Panel? = null
     private var kind: PanelKind? = null
 
-    /** Araçlar gösterilirken kafa seçili klibin içindeydi. */
-    private var inside = false
+    /** Araçlar gösterilirken kafa seçili klibin içinde miydi, orada bölünebilir miydi? */
+    private var shownAt = false to false
 
     /** Panel açık; geri tuşu önce onu kapatır. */
     val isPanelOpen: Boolean get() = kind != null
@@ -116,11 +117,11 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
     /** Oynarken çağrılır: kafa seçili klibe girince ya da çıkınca bölme ve kırpma araçları güncellenir. */
     fun follow() {
         val clip = editor.clip ?: return
-        if (panel == null && clip.isCutAt(editor.frame) != inside) refresh()
+        if (panel == null && clip.cutsAt(editor.frame) != shownAt) refresh()
     }
 
-    /** [frame] karesinde bölünebilir mi? */
-    private fun Clip.isCutAt(frame: Int) = frame > start && frame < end
+    /** [frame] klibin içinde mi, orada bölünebilir mi? */
+    private fun Clip.cutsAt(frame: Int) = (frame > start && frame < end) to editor.project.canSplit(id, frame)
 
     private fun show(content: View) {
         if (body.getChildAt(0) === content) return
@@ -199,14 +200,15 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
     private fun clipTools(clip: Clip, layer: Layer): List<Tool> {
         val session = editor.session
         val at = editor.frame
-        inside = clip.isCutAt(at)
+        shownAt = clip.cutsAt(at)
+        val (inside, splits) = shownAt
         val unlock = Tool(R.string.unlock_layer) { session.edit { p -> p.updateLayer(layer.id) { it.copy(locked = false) } } }
         if (layer.locked) return listOf(addMenu(null), unlock)
         return buildList {
             add(addMenu(null))
             val asset = clip.assetId
             if (asset != null && asset in editor.missing) add(Tool(R.string.relink) { editor.relink(asset) })
-            add(Tool(R.string.split, inside) { session.create { it.split(clip.id, editor.frame) } })
+            add(Tool(R.string.split, splits) { session.create { it.split(clip.id, editor.frame) } })
             add(Tool(R.string.trim_start, inside) { session.edit { it.trimStart(clip.id, editor.frame) } })
             add(Tool(R.string.trim_end, inside) { session.edit { it.trimEnd(clip.id, editor.frame) } })
             add(Tool(R.string.delete, danger = true) { session.edit { it.delete(clip.id) } })
@@ -219,7 +221,7 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
                 add(Tool(R.string.panel_transition, cut != null) { cut?.let { session.select(Selection.OfCut(it)) } })
             }
             add(Tool(R.string.duplicate) { session.create { it.duplicate(clip.id) } })
-            if (clip.content is VideoContent && clip.hasSound(editor.project)) {
+            if (clip.content is VideoContent && clip.hasSound(editor.project) && !clip.isSilent) {
                 add(Tool(R.string.detach_audio) { session.create { it.detachAudio(clip.id) } })
             }
         }

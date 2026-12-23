@@ -1,5 +1,6 @@
 package com.gnsic.eleventhsec.core.edit
 
+import com.gnsic.eleventhsec.core.assertSoundsSame
 import com.gnsic.eleventhsec.core.assertValid
 import com.gnsic.eleventhsec.core.clips
 import com.gnsic.eleventhsec.core.emptyProject
@@ -8,6 +9,7 @@ import com.gnsic.eleventhsec.core.model.AudioContent
 import com.gnsic.eleventhsec.core.model.Easing
 import com.gnsic.eleventhsec.core.model.Fade
 import com.gnsic.eleventhsec.core.model.LayerKind
+import com.gnsic.eleventhsec.core.model.Project
 import com.gnsic.eleventhsec.core.model.Property
 import com.gnsic.eleventhsec.core.model.TextContent
 import com.gnsic.eleventhsec.core.model.TextStyle
@@ -83,6 +85,18 @@ class TimelineEditorTest {
     }
 
     @Test
+    fun `istenen katmanda yer yoksa sonuna kilitliyse kafanin yerine eklenir`() {
+        val p = sequence(2)
+        val layer = p.layers.single()
+        fun Project.added(at: Int) = insertMediaInto(listOf(image()), at, layer.id)!!.let { (q, id) -> q.layerOf(id)!!.id to q.findClip(id)!!.start }
+        assertEquals("dolu", layer.id to 600, p.added(100))
+        assertEquals("boş", layer.id to 700, p.added(700))
+        val (into, start) = p.updateLayer(layer.id) { it.copy(locked = true) }.added(100)
+        assertTrue(into != layer.id)
+        assertEquals("kilitli", 100, start)
+    }
+
+    @Test
     fun `coklu secim art arda dizilir`() {
         val p = sequence(3, seconds = 2.0)
         p.assertValid()
@@ -128,6 +142,21 @@ class TimelineEditorTest {
         assertNull(p.split(id, 300))
         assertNotNull(p.split(id, 1))
         assertNotNull(p.split(id, 299))
+    }
+
+    @Test
+    fun `gecisin icinden bolunmez disinda bolmek gecise dokunmaz`() {
+        val p = sequence(2, seconds = 4.0)
+        val (a, b) = p.clips
+        val t = p.setTransition(b.id, TransitionType.CROSSFADE, 41)
+        // Kesme 120. karede: geçişin 20 karesi solda, 21 karesi sağda oynar.
+        for (at in 101 until 120) assertNull("$at", t.split(a.id, at))
+        for (at in 121 until 141) assertNull("$at", t.split(b.id, at))
+        for ((clip, at) in listOf(a to 100, b to 141)) {
+            val split = t.split(clip.id, at)!!.project
+            split.assertValid()
+            assertEquals(listOf(41), split.clips.mapNotNull { it.transitionIn?.duration })
+        }
     }
 
     @Test
@@ -358,6 +387,19 @@ class TimelineEditorTest {
         assertEquals(Fade(12), f.fadeOut)
     }
 
+    @Test
+    fun `bolunmus solmanin gorunen uzunlugu bilinir ve bastan yazilabilir`() {
+        val p = sequence(1).let { it.setFade(it.clips.single().id, 30, null) }
+        val (split, id) = p.split(p.clips.single().id, 10)!!
+        val right = split.findClip(id)!!
+        assertEquals(Fade(30, hidden = 10), right.fadeIn)
+        assertEquals(20, right.fadeIn.visible)
+        assertEquals("yalnızca öteki uç", right.fadeIn, split.setFade(id, null, 15).findClip(id)!!.fadeIn)
+        assertEquals(Fade(20), split.setFade(id, 20, null).findClip(id)!!.fadeIn)
+        assertEquals(Fade(30), split.setFade(id, 30, null).findClip(id)!!.fadeIn)
+        assertEquals("solma bölmenin solunda bitti", 0, Fade(30, hidden = 40).visible)
+    }
+
     // --- ses ayırma, katmanlar -----------------------------------------------
 
     @Test
@@ -373,6 +415,27 @@ class TimelineEditorTest {
         assertEquals(1f, a[Property.VOLUME].at(0), 0f)
         val silent = emptyProject().insertMedia(listOf(video(audio = false)), 0, null)!!.project
         assertNull(silent.detachAudio(silent.clips.single().id))
+    }
+
+    @Test
+    fun `sesi zaten kapali klipten ses ayrilmaz`() {
+        val p = sequence(1)
+        val id = p.clips.single().id
+        assertNull(p.detachAudio(id)!!.project.detachAudio(id))
+        assertNull(p.setProperty(id, Property.VOLUME, 0f, 0).detachAudio(id))
+        val keyed = p.setProperty(id, Property.VOLUME, 0f, 0).toggleKeyframe(id, Property.VOLUME, 0)
+        assertNotNull("sonradan açılabilen ses", keyed.setProperty(id, Property.VOLUME, 1f, 50).detachAudio(id))
+    }
+
+    @Test
+    fun `susturulmus katmandan ayrilan ses duyulmaz`() {
+        val p = sequence(1).insertMedia(listOf(sound()), 5000, null)!!.project
+        val video = p.layers.first()
+        val muted = p.updateLayer(video.id) { it.copy(muted = true) }
+        val (d, id) = muted.detachAudio(video.clips.single().id)!!
+        d.assertValid()
+        assertSoundsSame(muted, d)
+        assertTrue(d.layerOf(id)!!.muted)
     }
 
     @Test

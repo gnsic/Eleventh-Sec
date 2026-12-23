@@ -98,6 +98,14 @@ fun Project.insertMedia(media: List<Asset>, at: Int, layerId: Long?): Created? {
     return Created(project.normalized(), firstId!!)
 }
 
+/** [at] karesine ekler. İstenen katmanda orada yer yoksa katmanın sonuna; katman kilitliyse yeni katmana. */
+fun Project.insertMediaInto(media: List<Asset>, at: Int, layerId: Long?): Created? {
+    val created = insertMedia(media, at, layerId)
+    val end = layerId?.let(::layer)?.takeUnless { it.locked }?.clips?.lastOrNull()?.end
+    return if (end == null || created == null || created.project.layerOf(created.id)?.id == layerId) created
+    else insertMedia(media, end, layerId)
+}
+
 fun Project.insertText(content: TextContent, at: Int, layerId: Long?): Created {
     val clip = Clip(id = nextId, start = maxOf(at, 0), duration = stillFrames, content = content)
     return Created(copy(nextId = nextId + 1).place(listOf(clip), layerId).normalized(), clip.id)
@@ -106,23 +114,34 @@ fun Project.insertText(content: TextContent, at: Int, layerId: Long?): Created {
 private val Project.stillFrames: Int get() = DEFAULT_STILL_SECONDS * frameRate.fps
 
 /** Klipleri tercih edilen katmana, orada yer yoksa kendi türünün en üstünde açılan yeni katmana koyar. */
-private fun Project.place(clips: List<Clip>, layerId: Long?): Project {
+private fun Project.place(clips: List<Clip>, layerId: Long?, muted: Boolean = false): Project {
     val kind = clips.first().content.layerKind
     val span = clips.first().start until clips.last().end
     val target = layerId?.let(::layer)?.takeIf { layer ->
         layer.kind == kind && !layer.locked && layer.clips.none { it.start <= span.last && it.end > span.first }
     }
     if (target != null) return updateLayer(target.id) { it.copy(clips = it.clips + clips) }
-    val fresh = Layer(id = nextId, kind = kind, clips = clips)
+    val fresh = Layer(id = nextId, kind = kind, muted = muted, clips = clips)
     return copy(layers = listOf(fresh) + layers, nextId = nextId + 1)
 }
 
 // --- bölme ve kırpma --------------------------------------------------------
 
+/**
+ * Klip [at] karesinde bölünebilir mi? Geçişin içinden bölünmez: parçaya sığmayan geçiş kısalır, görüntü
+ * değişirdi.
+ */
+fun Project.canSplit(clipId: Long, at: Int): Boolean {
+    val clip = editable(clipId) ?: return false
+    val from = clip.start + maxOf(clip.transitionIn?.framesAfter ?: 0, 1)
+    val to = clip.end - maxOf(transitionOut(clip)?.framesBefore ?: 0, 1)
+    return at in from..to
+}
+
 /** Klibi [at] karesinde ikiye böler; görüntü ve ses hiçbir karede değişmez. Dönen kimlik sağ parçanındır. */
 fun Project.split(clipId: Long, at: Int): Created? {
     val clip = editable(clipId) ?: return null
-    if (at <= clip.start || at >= clip.end) return null
+    if (!canSplit(clipId, at)) return null
     val k = at - clip.start
     val right = clip.copy(
         id = nextId,
@@ -331,11 +350,12 @@ private fun Project.editProperty(clipId: Long, property: Property, change: (Clip
     return if (after == before) this else replace(clipId, clip.copy(props = clip.props + (property to after)))
 }
 
-fun Project.setFade(clipId: Long, fadeIn: Int, fadeOut: Int): Project {
+/** Solmaların klip içindeki uzunluğunu yazar; null olan uca dokunulmaz. */
+fun Project.setFade(clipId: Long, fadeIn: Int?, fadeOut: Int?): Project {
     val clip = editable(clipId) ?: return this
     val changed = clip.copy(
-        fadeIn = if (fadeIn == clip.fadeIn.length) clip.fadeIn else Fade(fadeIn.coerceIn(0, clip.duration)),
-        fadeOut = if (fadeOut == clip.fadeOut.length) clip.fadeOut else Fade(fadeOut.coerceIn(0, clip.duration)),
+        fadeIn = if (fadeIn == null) clip.fadeIn else Fade(fadeIn.coerceIn(0, clip.duration)),
+        fadeOut = if (fadeOut == null) clip.fadeOut else Fade(fadeOut.coerceIn(0, clip.duration)),
     )
     return if (changed == clip) this else replace(clipId, changed)
 }
@@ -350,12 +370,14 @@ fun Project.setTransition(clipId: Long, type: TransitionType?, duration: Int): P
 
 /**
  * Videonun sesini bağımsız bir ses klibine ayırır ve videoyu susturur. Duyulan değişmez: geçişte klibin
- * dışına taşan ses, kaynağın yettiği kadarıyla ve geçişteki solmasıyla birlikte yeni klibe girer.
+ * dışına taşan ses, kaynağın yettiği kadarıyla ve geçişteki solmasıyla birlikte yeni klibe girer. Susturulmuş
+ * katmandan ayrılan ses susturulmuş katmana gider. Klibin sesi zaten kapalıysa null.
  */
 fun Project.detachAudio(clipId: Long): Created? {
     val clip = editable(clipId) ?: return null
     val asset = (clip.content as? VideoContent)?.let { assets[it.assetId] } ?: return null
-    if (!asset.hasAudio) return null
+    if (!asset.hasAudio || clip.isSilent) return null
+    val silenced = layerOf(clipId)!!.muted
     val transitionOut = transitionOut(clip)
     val fadeIn = clip.transitionIn?.soundIn ?: clip.fadeIn
     val fadeOut = transitionOut?.soundOut ?: clip.fadeOut
@@ -375,10 +397,11 @@ fun Project.detachAudio(clipId: Long): Created? {
     )
     val muted = clip.copy(props = clip.props + (Property.VOLUME to Animated(0f)))
     val free = layers.firstOrNull { layer ->
-        layer.kind == LayerKind.AUDIO && !layer.locked && !layer.muted &&
+        layer.kind == LayerKind.AUDIO && !layer.locked && layer.muted == silenced &&
             layer.clips.none { it.start < audio.end && it.end > audio.start }
     }
-    return Created(copy(nextId = nextId + 1).replace(clipId, muted).place(listOf(audio), free?.id).normalized(), audio.id)
+    val placed = copy(nextId = nextId + 1).replace(clipId, muted).place(listOf(audio), free?.id, muted = silenced)
+    return Created(placed.normalized(), audio.id)
 }
 
 fun Project.setText(clipId: Long, content: TextContent): Project {
