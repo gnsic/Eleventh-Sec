@@ -7,7 +7,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.gnsic.eleventhsec.core.model.Asset
 import com.gnsic.eleventhsec.core.model.AssetKind
-import java.io.IOException
 
 /** Seçilen dosyanın türünü, boyutunu, süresini ve kare süresini okur. */
 object MediaProbe {
@@ -19,10 +18,8 @@ object MediaProbe {
         for (probe in if (type.startsWith("image/")) probes.reversed() else probes) {
             try {
                 probe(context, uri, blank)?.let { return it }
-            } catch (_: IOException) {
-            } catch (_: SecurityException) {
-            } catch (_: IllegalArgumentException) {
-            } catch (_: IllegalStateException) {
+            } catch (_: Exception) {
+                // Bu türden değil, bozuk ya da dosyayı veren uygulama açamıyor; hangisi olduğu fark etmez.
             }
         }
         return null

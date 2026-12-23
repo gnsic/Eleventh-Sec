@@ -10,7 +10,6 @@ import android.opengl.GLUtils
 import com.gnsic.eleventhsec.core.model.Asset
 import com.gnsic.eleventhsec.core.model.TextContent
 import com.gnsic.eleventhsec.core.plan.fitted
-import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
 import kotlin.math.ceil
@@ -132,9 +131,8 @@ class StillTextures(
             if (divisor > 1) decoder.setTargetSampleSize(divisor)
         }
         if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, false)
-    } catch (_: IOException) {
-        null
-    } catch (_: SecurityException) {
+    } catch (_: Exception) {
+        // Dosyayı veren uygulama her türlü hatayı fırlatabilir; hepsi "açılamıyor" demektir.
         null
     } catch (_: OutOfMemoryError) {
         null
