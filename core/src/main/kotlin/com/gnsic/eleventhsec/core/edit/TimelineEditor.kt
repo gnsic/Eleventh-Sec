@@ -215,13 +215,14 @@ fun Project.move(clipId: Long, layerId: Long, start: Int): Project {
         .withoutEmptied(layerOf(clipId)!!).normalized()
 }
 
-/** Klibi [index] sırasında açılan yeni bir katmana taşır. */
+/** Klibi [index] sırasında açılan yeni bir katmana taşır; gizli ya da sessizse öyle kalır. */
 fun Project.moveToNewLayer(clipId: Long, index: Int, start: Int): Project {
     val clip = editable(clipId) ?: return this
-    val layer = Layer(id = nextId, kind = clip.content.layerKind, clips = listOf(clip.copy(start = maxOf(start, 0))))
+    val source = layerOf(clipId)!!
+    val fresh = source.copy(id = nextId, clips = listOf(clip.copy(start = maxOf(start, 0))))
     val rest = replace(clipId, emptyList())
-    val layers = rest.layers.toMutableList().apply { add(index.coerceIn(0, size), layer) }
-    return rest.copy(layers = layers, nextId = nextId + 1).withoutEmptied(layerOf(clipId)!!).normalized()
+    val layers = rest.layers.toMutableList().apply { add(index.coerceIn(0, size), fresh) }
+    return rest.copy(layers = layers, nextId = nextId + 1).withoutEmptied(source).normalized()
 }
 
 /** Çakışma olmadan [duration] karelik yer bulunan, [desired] karesine en yakın başlangıç. */
@@ -258,7 +259,10 @@ fun Project.rippleDelete(clipId: Long): Project {
     }.withoutEmptied(layer).normalized()
 }
 
-/** Klibi hemen ardına, orada yer yoksa hemen üstte açılan yeni katmanda aynı konuma kopyalar. */
+/**
+ * Klibi hemen ardına, orada yer yoksa hemen üstte açılan yeni katmanda aynı konuma kopyalar. Gizli ya da
+ * susturulmuş klibin kopyası da öyledir.
+ */
 fun Project.duplicate(clipId: Long): Created? {
     val clip = editable(clipId) ?: return null
     val layer = layerOf(clipId)!!
@@ -268,7 +272,7 @@ fun Project.duplicate(clipId: Long): Created? {
             .updateLayer(layer.id) { it.copy(clips = it.clips + copy.copy(start = clip.end)) }
         return Created(placed.normalized(), copy.id)
     }
-    val fresh = Layer(id = nextId + 1, kind = layer.kind, clips = listOf(copy))
+    val fresh = layer.copy(id = nextId + 1, clips = listOf(copy))
     val layers = layers.toMutableList().apply { add(layers.indexOf(layer), fresh) }
     return Created(copy(layers = layers, nextId = nextId + 2).normalized(), copy.id)
 }
