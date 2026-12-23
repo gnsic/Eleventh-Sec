@@ -6,8 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PointF
+import android.net.Uri
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.widget.SeekBar
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.gnsic.eleventhsec.R
 import com.gnsic.eleventhsec.TestMedia
@@ -15,6 +17,7 @@ import com.gnsic.eleventhsec.core.edit.Selection
 import com.gnsic.eleventhsec.core.edit.insertMedia
 import com.gnsic.eleventhsec.core.edit.insertText
 import com.gnsic.eleventhsec.core.edit.split
+import com.gnsic.eleventhsec.core.edit.updateLayer
 import com.gnsic.eleventhsec.core.model.Clip
 import com.gnsic.eleventhsec.core.model.LayerKind
 import com.gnsic.eleventhsec.core.model.Project
@@ -27,6 +30,7 @@ import com.gnsic.eleventhsec.media.MediaProbe
 import com.gnsic.eleventhsec.ui.editor.EditorActivity
 import com.gnsic.eleventhsec.ui.editor.PreviewView
 import com.gnsic.eleventhsec.ui.editor.TimelineView
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -63,12 +67,17 @@ class EditorScreenTest {
         ui.waitFor(ui.string(R.string.export))
     }
 
-    /** Çizelgede [frame] karesinin [row] satırındaki ekran noktası. */
-    private fun at(frame: Int, row: Int, dx: Float = 0f): PointF {
+    private fun open(vararg pictures: String) = open { p -> p.insertMedia(pictures.map(::probe), 0, null)!!.project }
+
+    /** [frame] karesinin [row] satırındaki yeri, çizelgenin içinde. */
+    private fun spot(frame: Int, row: Int = 0, dx: Float = 0f): PointF {
         val timeline = ui.view<TimelineView>(editor!!)
-        val (x, y) = ui.main { timeline.geometry.x(frame) + dx to timeline.geometry.top(row) + timeline.geometry.metrics.row / 2 }
-        return ui.onScreen(timeline, x, y)
+        return ui.main { PointF(timeline.geometry.x(frame) + dx, timeline.geometry.top(row) + timeline.geometry.metrics.row / 2) }
     }
+
+    /** Çizelgede [frame] karesinin [row] satırındaki ekran noktası. */
+    private fun at(frame: Int, row: Int, dx: Float = 0f): PointF =
+        spot(frame, row, dx).let { ui.onScreen(ui.view<TimelineView>(editor!!), it.x, it.y) }
 
     private fun seek(frame: Int) = ui.main { editor!!.seek(frame) }
 
@@ -235,6 +244,96 @@ class EditorScreenTest {
         assertEquals("uzatma tek adım", clip.end, clips.single().end)
     }
 
+    /** Kenardan geri hareketi ya da bildirim paneli parmağı uygulamadan alır; bu, parmağı kaldırmak değildir. */
+    @Test
+    fun aTrimTheSystemInterruptsIsUndone() {
+        open("quad.png")
+        val before = project
+        val end = clips.single().end
+        val timeline = ui.view<TimelineView>(editor!!)
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        seek(end - 10)
+        val fingers = ui.Fingers(timeline)
+        val edge = spot(end, dx = 12f)
+        fingers.press(0, edge)
+        fingers.move(0, spot(end - 40, dx = 12f))
+        assertEquals("kırpma sürüyor", end - 40, clips.single().end)
+        // Kenarda bekleyen parmak klibi uzatırken çizelgeyi, onunla birlikte kafayı da kaydırır.
+        fingers.move(0, PointF(timeline.width - 1f, edge.y))
+        ui.waitUntil("çizelge kaymadı") { editor!!.frame > end }
+        fingers.cancel()
+        assertEquals("klip eski halinde", before, project)
+        assertEquals("kafa eski yerinde", end - 10, ui.main { editor!!.frame })
+        assertFalse("geri alınacak bir şey yok", ui.main { editor!!.session.canUndo })
+        ui.close(editor)
+        assertEquals("dosyada yarım kırpma kalmaz", before, store.list().single().project)
+    }
+
+    @Test
+    fun aPreviewDragTheSystemInterruptsIsUndone() {
+        open("quad.png")
+        val before = project
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        val preview = ui.view<PreviewView>(editor!!)
+        val center = ui.main { PointF(preview.width / 2f, preview.height / 2f) }
+        val fingers = ui.Fingers(preview)
+        fingers.press(0, center)
+        fingers.move(0, PointF(center.x + 200, center.y))
+        assertTrue("taşıma sürüyor", clips.single()[Property.X].value > 100)
+        fingers.cancel()
+        assertEquals("klip eski yerinde", before, project)
+        assertFalse("geri alınacak bir şey yok", ui.main { editor!!.session.canUndo })
+    }
+
+    /** Kırpılan uç tutan parmağı izler; ötekinin değmesi de tutanın önce kalkması da onu sıçratmaz. */
+    @Test
+    fun anotherFingerDoesNotMoveTheTrim() {
+        open("quad.png")
+        val before = project
+        val end = clips.single().end
+        val timeline = ui.view<TimelineView>(editor!!)
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        // Yeni parmak boştaki en küçük numarayı alır; tutan parmak sonradan ikinci sıraya düşebilir.
+        for ((holding, other) in listOf(0 to 1, 1 to 0)) {
+            seek(end)
+            val fingers = ui.Fingers(timeline)
+            fingers.press(holding, spot(end, dx = 12f))
+            fingers.move(holding, spot(end - 20, dx = 12f))
+            fingers.press(other, spot(end - 60))
+            fingers.move(holding, spot(end - 30, dx = 12f))
+            assertEquals("tutan parmağın yanında", end - 30, clips.single().end)
+            fingers.lift(holding)
+            assertFalse("tutan parmak kalkınca kırpma biter", ui.main { timeline.isTrimming })
+            fingers.move(other, spot(end - 50))
+            fingers.lift(other)
+            assertEquals("bırakıldığı yerde", end - 30, clips.single().end)
+            ui.tap(R.string.undo)
+            assertEquals("kırpma tek adım", before, project)
+        }
+    }
+
+    /** Bir el klibi tutarken öteki Sil'e basabilir; taşınacak bir şey kalmaz. */
+    @Test
+    fun deletingTheHeldClipEndsTheMove() {
+        open { p -> p.insertText(TextContent("kalan"), 0, null).project.insertText(TextContent("tutulan"), 0, null).project }
+        val held = clips.single { (it.content as TextContent).text == "tutulan" }
+        val from = spot(20, project.layers.indexOfFirst { held in it.clips })
+        val timeline = ui.view<TimelineView>(editor!!)
+        val fingers = ui.Fingers(timeline)
+        fingers.press(0, from)
+        ui.waitUntil("klip tutulmadı") { editor!!.clip?.id == held.id }
+        // Kenarda bekleyen parmak çizelgeyi kaydırır, klip de onunla birlikte taşınmayı sürdürür.
+        fingers.move(0, PointF(timeline.width - 1f, from.y))
+        assertTrue("${written()}", "tutulan" in written())
+        ui.tap(R.string.delete)
+        val left = project
+        assertEquals("kalan", (clips.single().content as TextContent).text)
+        assertFalse("silinen klip parmağın altında kaldı: ${written()}", "tutulan" in written())
+        fingers.move(0, from)
+        fingers.lift(0)
+        assertEquals("öteki klip yerinde", left, project)
+    }
+
     @Test
     fun scrubbingZoomingAndCutJumpsStayOnFrames() {
         open { it.insertMedia(listOf(probe("n30.mp4")), 0, null)!!.project.let { p -> p.split(p.layers[0].clips[0].id, 45)!!.project } }
@@ -327,6 +426,60 @@ class EditorScreenTest {
         ui.instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         assertEquals("geri tuşu önce seçimi kaldırır", Selection.None, selection)
         assertFalse(ui.main { editor!!.isFinishing })
+    }
+
+    /** Geçiş kliplerden uzun olamaz. Parmak üstündeyken geri itilmeyen sürgü, bırakılınca gerçek süreyi göstermeli. */
+    @Test
+    fun theSliderReturnsToTheLimitedValue() {
+        open { p ->
+            val two = p.insertMedia(listOf(probe("quad.png"), probe("quad.png")), 0, null)!!.project
+            two.copy(layers = two.layers.map { l -> l.copy(clips = l.clips.mapIndexed { i, clip -> clip.copy(start = i * 10, duration = 10) }) })
+        }
+        val second = clips[1].id
+        ui.main { editor!!.session.select(Selection.OfCut(second)) }
+        ui.tap(R.string.transition_crossfade)
+        // Seçilen geçiş bir kez oynar; oynarken panel yenilenmediği için bu durum ancak dururken denenir.
+        ui.main { editor!!.pause() }
+        ui.waitFor(ui.string(R.string.play))
+        val slider = ui.view<SeekBar>(editor!!)
+        ui.drag(ui.onScreen(slider, slider.width / 3f, slider.height / 2f), ui.onScreen(slider, slider.width - 1f, slider.height / 2f))
+        assertEquals("10'ar karelik iki klip", 20, project.findClip(second)!!.transitionIn!!.duration)
+        assertEquals("1 ile 60 kare arasında 20'nin yeri, binde", 322, ui.main { slider.progress })
+    }
+
+    /** Oynarken paneller yenilenmez; bırakılan sürgü ve yanındaki sayı yine de yeni değeri göstermeli. */
+    @Test
+    fun theSliderShowsItsNewValueWhilePlaying() {
+        open("beeps.m4a")
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        ui.tap(R.string.panel_volume)
+        ui.tap(R.string.play)
+        ui.waitFor(ui.string(R.string.pause))
+        val slider = ui.view<SeekBar>(editor!!)
+        ui.drag(ui.onScreen(slider, slider.width / 2f, slider.height / 2f), ui.onScreen(slider, 1f, slider.height / 2f))
+        assertEquals("ses kapandı", 0f, clips.single()[Property.VOLUME].value, 0f)
+        assertEquals("sürgü en solda", 0, ui.main { slider.progress })
+        assertTrue("sayı eski değerde kaldı", ui.isShown(ui.string(R.string.percent, "0")))
+    }
+
+    /** Kilitli katmanda geçiş değişmez; hiçbir şey yapmayan panel yerine, klipte olduğu gibi kilidi açmak önerilir. */
+    @Test
+    fun aCutOnALockedLayerOffersToUnlockIt() {
+        open { p ->
+            val two = p.insertMedia(listOf(probe("quad.png"), probe("quad.png")), 0, null)!!.project
+            two.updateLayer(two.layers.single().id) { it.copy(locked = true) }
+        }
+        val second = clips[1]
+        seek(second.start)
+        ui.tap(at(second.start, 0).x, at(second.start, 0).y)
+        assertEquals(Selection.OfCut(second.id), selection)
+        ui.waitFor(ui.string(R.string.unlock_layer))
+        assertFalse("geçiş paneli kapalı", ui.isShown(ui.string(R.string.transition_crossfade)))
+        ui.tap(R.string.unlock_layer)
+        ui.waitFor(ui.string(R.string.transition_crossfade))
+        ui.tap(R.string.undo)
+        ui.waitFor(ui.string(R.string.unlock_layer))
+        assertEquals("kesme seçili kalır", Selection.OfCut(second.id), selection)
     }
 
     @Test
@@ -431,7 +584,7 @@ class EditorScreenTest {
 
     @Test
     fun unreadableProjectClosesInsteadOfCrashing() {
-        val file = java.io.File(ui.context.filesDir, "projects/bozuk.json").apply {
+        val file = File(ui.context.filesDir, "projects/bozuk.json").apply {
             parentFile!!.mkdirs()
             writeText("{ bozuk")
         }
@@ -465,6 +618,37 @@ class EditorScreenTest {
         ui.tap(R.string.undo)
         ui.waitUntil("geri alınca dosya yine kayıp olmalı") { editor!!.missing.isNotEmpty() }
         assertTrue("${written()}", lost in written())
+    }
+
+    /** Erişim izni düşen dosya yeniden seçilince adresi aynıdır: proje değişmez ama klip artık kayıp değildir. */
+    @Test
+    fun choosingTheSameFileAgainRestoresIt() {
+        val file = File(ui.context.cacheDir, "izni-dusen.png")
+        try {
+            TestMedia.file("quad.png").copyTo(file, overwrite = true)
+            val asset = MediaProbe.probe(ui.context, Uri.fromFile(file))!!
+            file.delete()
+            open { it.insertMedia(listOf(asset), 0, null)!!.project }
+            ui.waitUntil("kayıp dosya fark edilmedi") { editor!!.missing.isNotEmpty() }
+            ui.tap(at(20, 0).x, at(20, 0).y)
+            TestMedia.file("quad.png").copyTo(file)
+            ui.answerPicker(Uri.fromFile(file)) { ui.tap(R.string.relink) }
+            ui.waitUntil("dosya hâlâ kayıp görünüyor") { editor!!.missing.isEmpty() }
+        } finally {
+            file.delete()
+        }
+    }
+
+    /** Listede son değişen üsttedir; açılıp yalnızca bakılan proje öne geçmemeli. */
+    @Test
+    fun lookingAroundDoesNotRewriteTheProject() {
+        open("quad.png")
+        val old = 1_600_000_000_000
+        assertTrue(File(ui.context.filesDir, "projects/${project.id}.json").setLastModified(old))
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        assertEquals(Selection.OfClip(clips.single().id), selection)
+        ui.close(editor)
+        assertEquals("dosyanın tarihi", old, store.list().single().modified)
     }
 
     /** Dosyalar yoklanırken ekrandan çıkılabilir; geç gelen sonuç kapanmış motora dokunmamalı. */

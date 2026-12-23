@@ -265,6 +265,23 @@ class TimelineEditorTest {
         assertEquals(0, noRoom.project.layers.first().clips.single().start)
     }
 
+    /** Yoksa susturulan ses yeniden duyulur, gizlenen görüntü yeniden görünürdü. */
+    @Test
+    fun `yeni katmana giden klip sessiz ve gizli kalir`() {
+        val p = sequence(2, seconds = 1.0)
+        val source = p.layers.single().id
+        val clip = p.clips.first().id
+        for ((hidden, muted) in listOf(true to false, false to true, true to true, false to false)) {
+            val set = p.updateLayer(source) { it.copy(hidden = hidden, muted = muted) }
+            val (copied, copy) = set.duplicate(clip)!!
+            val moved = set.moveToNewLayer(clip, 0, 0)
+            for ((what, layer) in listOf("çoğaltılan" to copied.layerOf(copy)!!, "taşınan" to moved.layerOf(clip)!!)) {
+                assertTrue("$what yeni katmanda", layer.id != source)
+                assertEquals("$what: gizli, sessiz", hidden to muted, layer.hidden to layer.muted)
+            }
+        }
+    }
+
     // --- hız ----------------------------------------------------------------
 
     @Test

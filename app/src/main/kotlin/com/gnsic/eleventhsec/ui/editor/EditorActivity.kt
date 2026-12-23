@@ -91,6 +91,9 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
     /** Yerinde olup olmadığına en son bakılan dosyalar. */
     private var checked: Map<Long, Asset> = emptyMap()
 
+    /** Diskteki ya da en son kaydedilmesi istenen hal. */
+    private lateinit var saved: Project
+
     // --- yaşam döngüsü ------------------------------------------------------
 
     override fun onCreate(state: Bundle?) {
@@ -107,6 +110,7 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
             return
         }
         saver = AutoSave(projects) { toast(R.string.save_failed) }
+        saved = project
         session = EditSession(project, ::onEdited)
         engine = PreviewEngine(this, project, this)
         exportDialog = ExportDialog(this) {
@@ -212,7 +216,11 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
         engine.update(project)
         if (frame > project.duration && !timeline.isTrimming) seek(project.duration)
         refresh()
-        saver.changed(project)
+        // Yalnızca seçim değiştiyse dosya yeniden yazılmaz; yazılsaydı bakılan proje listede öne geçerdi.
+        if (project !== saved) {
+            saved = project
+            saver.changed(project)
+        }
         // Geri alma, silinmiş ya da yeniden bağlanmış bir dosyayı eski haline döndürebilir.
         if (project.assets != checked) checkMedia()
     }
@@ -314,6 +322,13 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
         seek(frame)
     }
 
+    override fun onDragCancel() = session.cancelDrag(this)
+
+    override fun onDragCancel(frame: Int) {
+        session.cancelDrag(this)
+        seek(frame)
+    }
+
     override fun onMove(clipId: Long, drop: Drop, start: Int) {
         session.edit {
             when (drop) {
@@ -407,11 +422,13 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
         preview.note = null
         if (failed > 0) toast(resources.getQuantityString(R.plurals.media_failed, failed, failed))
         if (media.isEmpty()) return
-        if (pick.relink != NONE) {
-            if (!session.edit { it.relink(pick.relink, media.first()) ?: it }) toast(R.string.relink_mismatch)
-        } else {
-            insert(media, pick.layerId.takeIf { it != NONE })
-        }
+        if (pick.relink != NONE) replace(pick.relink, media.first()) else insert(media, pick.layerId.takeIf { it != NONE })
+    }
+
+    private fun replace(assetId: Long, file: Asset) {
+        val linked = project.relink(assetId, file) ?: return toast(R.string.relink_mismatch)
+        // Aynı dosya yeniden seçilince proje değişmez, yalnızca erişim izni geri gelir.
+        if (!session.edit { linked }) checkMedia()
     }
 
     private fun insert(media: List<Asset>, layerId: Long?) {

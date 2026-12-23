@@ -13,7 +13,8 @@ sealed interface Selection {
 
 /**
  * Düzenleyicinin durumu: görünen proje, geçmiş ve seçim. Parmak hareketleri [drag] ile sürer ve
- * [finishDrag] ile tek geri alma adımı olur. [onChange] proje ya da seçim değişince çağrılır.
+ * [finishDrag] ile tek geri alma adımı olur; [cancelDrag] onları geri alır. [onChange] proje ya da seçim
+ * değişince çağrılır.
  */
 class EditSession(project: Project, private val onChange: () -> Unit) {
     private val history = History(project)
@@ -68,8 +69,9 @@ class EditSession(project: Project, private val onChange: () -> Unit) {
         project = history.current
     }
 
-    fun cancelDrag() {
-        if (isDragging) show(history.current, selection)
+    /** [owner] hareketi yarıda kesildi: hiç olmamış gibi geri alınır. Başkasının süren işine dokunmaz. */
+    fun cancelDrag(owner: Any) {
+        if (owner === dragOwner && isDragging) show(history.current, selection)
     }
 
     fun undo() {

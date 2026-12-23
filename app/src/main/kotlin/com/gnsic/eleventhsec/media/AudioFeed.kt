@@ -7,7 +7,6 @@ import android.media.MediaFormat
 import android.net.Uri
 import com.gnsic.eleventhsec.core.audio.PcmChunk
 import com.gnsic.eleventhsec.core.audio.PcmFeed
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -102,9 +101,8 @@ class AudioFeed private constructor(private val track: MediaTrack) : PcmFeed {
         fun open(context: Context, uri: Uri): AudioFeed? {
             val track = try {
                 MediaTrack.open(context, uri, MediaTrack.AUDIO)
-            } catch (_: IOException) {
-                return null
-            } catch (_: SecurityException) {
+            } catch (_: Exception) {
+                // Dosyayı veren uygulama her türlü hatayı fırlatabilir; hepsi "açılamıyor" demektir.
                 return null
             }
             return try {

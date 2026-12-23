@@ -13,6 +13,7 @@ concurrency:
   # Ana daldaki koşu sürüm yayımlayabilir; yarıda kesilmez.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Dışarıdan alınan adımlar etikete değil, denenmiş koda sabitlidir: etiket sonradan başka koda çevrilebilir.
 jobs:
   build:
     name: Derleme, çekirdek testleri, lint
@@ -20,8 +21,9 @@ jobs:
     timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
+      sha256: ${{ steps.apk.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Sürüm ve yayın notu
         id: version
         run: |
@@ -29,23 +31,26 @@ jobs:
           echo "Sürüm: ${version:?versionName okunamadı}"
           test -s "docs/releases/$version.md" || { echo "::error::docs/releases/$version.md yok"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
       - run: ./gradlew :core:test :app:lintRelease :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
       - name: APK 3 MB altında mı?
+        id: apk
         run: |
-          size=$(stat -c %s app/build/outputs/apk/release/app-release.apk)
+          apk=app/build/outputs/apk/release/app-release.apk
+          size=$(stat -c %s "$apk")
           echo "$size bayt"
           test "$size" -lt 3000000
-      - uses: actions/upload-artifact@v6
+          echo "sha256=$(sha256sum "$apk" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: eleventh-sec-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-apks
           path: |
@@ -64,12 +69,12 @@ jobs:
       matrix:
         api: [29, 35]
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: test-apks
           path: app/build/outputs/apk
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: eleventh-sec-apk
           path: app/build/outputs/apk/release
@@ -88,7 +93,7 @@ jobs:
             sleep $pause
           done
           exit 1
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: ${{ matrix.api }}
           target: default
@@ -106,7 +111,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq ffmpeg
           python3 tools/testmedia/verify.py device-tests/files
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
           name: device-tests-api${{ matrix.api }}
@@ -118,13 +123,20 @@ jobs:
     needs: [build, device]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # İmza anahtarı bu ortamda durursa ve ortam yalnızca ana dala açıksa, başka dallar anahtara ulaşamaz.
+    environment: release
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: eleventh-sec-apk
+      # Aradaki işler de dosya yükleyebilir; imzalanan APK derlenenin ta kendisi olmalı.
+      - name: APK derlenen dosya mı?
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: echo "$SHA256  app-release.apk" | sha256sum --check --strict
       # Eski anahtar herkese açık. İmza app/signing-lineage ile özel anahtara devredilir; kurulu 0.1.0 üstüne güncellenir.
       - name: Özel anahtarla imzala
         env:
@@ -138,7 +150,9 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
           echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
           # Varsayılan, yeni anahtarı yalnızca Android 13 ve sonrasında kullanır; 28 hepsini kapsar.
-          "$signer" sign --rotation-min-sdk-version 28 --lineage app/signing-lineage \
+          # v1 ve v2 devri bilmez, eski anahtarla atılırdı; Android 10 ve sonrası yalnızca v3'e bakar.
+          "$signer" sign --v1-signing-enabled false --v2-signing-enabled false \
+            --rotation-min-sdk-version 28 --lineage app/signing-lineage \
             --ks app/dev.keystore --ks-pass pass:android --ks-key-alias androiddebugkey \
             --next-signer --ks "$RUNNER_TEMP/release.jks" --ks-pass env:PASSWORD --ks-key-alias eleventhsec \
             app-release.apk
@@ -146,6 +160,9 @@ jobs:
           certs=$("$signer" verify --print-certs app-release.apk)
           echo "$certs"
           grep -qF "certificate SHA-256 digest: ${expected:?devir belgesi okunamadı}" <<< "$certs"
+          if "$signer" verify --min-sdk-version 24 --max-sdk-version 27 app-release.apk > /dev/null 2>&1; then
+            echo "::error::APK'da eski anahtarın imzası kalmış"; exit 1
+          fi
       - name: Bu sürüm yayımlanmamışsa yayımla
         env:
           GH_TOKEN: ${{ github.token }}

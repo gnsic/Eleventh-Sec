@@ -5,7 +5,6 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
-import android.system.ErrnoException
 import android.system.Os
 import com.gnsic.eleventhsec.core.io.firstSampleUs
 import java.io.IOException
@@ -127,13 +126,12 @@ internal class MediaTrack private constructor(
             extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty().startsWith(prefix)
         } ?: -1
 
+        /** Dosya ikinci kez açılamıyorsa ya da başlangıç yazmıyorsa null; iz yine kullanılır. */
         private fun mp4Start(context: Context, uri: Uri, trackId: Int): Long? = try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { file ->
                 firstSampleUs(file.statSize, trackId) { position, into -> Os.pread(file.fileDescriptor, into, 0, into.size, position) }
             }
-        } catch (_: IOException) {
-            null
-        } catch (_: ErrnoException) {
+        } catch (_: Exception) {
             null
         }
     }
