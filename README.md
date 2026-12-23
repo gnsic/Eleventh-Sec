@@ -25,6 +25,12 @@ APK, güncellemeler üst üste kurulabilsin diye depodaki ortak geliştirme anah
 imzalanır. Anahtar herkese açık olduğundan bu yalnızca kişisel kurulum içindir; mağazaya konacak sürüm
 için özel bir anahtar kullanın.
 
+## Yeni sürüm
+
+`app/build.gradle.kts` içinde `versionName` ve `versionCode` artırılır, `docs/releases/<sürüm>.md` yayın notu
+yazılır. Değişiklik ana dala girip bütün testlerden geçince CI, APK'yı [Releases](https://github.com/gnsic/Eleventh-Sec/releases)
+sayfasında yayımlar. Sürüm artmadıysa yeni yayın açılmaz.
+
 ## Testler
 
 ```sh
