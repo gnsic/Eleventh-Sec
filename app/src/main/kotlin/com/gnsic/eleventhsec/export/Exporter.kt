@@ -66,9 +66,9 @@ class Exporter(
     @Volatile
     private var rendered = 0
 
-    /** Çizim kodlayıcıya kare veriyor olabilir. */
+    /** Kodlayıcıya son karenin verildiği an, [System.nanoTime]; çizim sürüyorsa 0. */
     @Volatile
-    private var rendering = true
+    private var renderedAt = 0L
 
     private lateinit var muxer: TrackMuxer
 
@@ -153,12 +153,15 @@ class Exporter(
                 render(egl, window, encoder.rotated, onProgress)
                 egl.destroy(window)
             }
-            if (!stopped) encoder.codec.signalEndOfInputStream()
         } catch (e: Throwable) {
             failure.compareAndSet(null, e)
-        } finally {
-            rendering = false
         }
+        try {
+            encoder.codec.signalEndOfInputStream()
+        } catch (e: IllegalStateException) {
+            failure.compareAndSet(null, e)
+        }
+        renderedAt = System.nanoTime()
         drain.join()
         return written
     }
@@ -197,14 +200,15 @@ class Exporter(
     }
 
     /**
-     * Kodlayıcının çıktısını dosyaya taşır; yazılan kare sayısını döndürür. Durdurulunca yazmaz ama çizim
-     * bitene kadar boşaltmayı sürdürür: dolu kodlayıcıya kare vermek sonsuza dek bekler.
+     * Kodlayıcının çıktısını dosyaya taşır; yazılan kare sayısını döndürür. Durdurulunca yazmaz ama akış bitene
+     * kadar boşaltır: dolu kodlayıcıya kare vermek sonsuza dek bekler, kare işlerken kapatılan kodlayıcı da
+     * Android 15'te uygulamayı çökertebilir.
      */
     private fun drain(codec: MediaCodec): Int {
         val info = MediaCodec.BufferInfo()
         var track = -1
         var written = 0
-        while (rendering || !stopped) {
+        while (!stopped || renderedAt == 0L || System.nanoTime() - renderedAt < CLOSE_TIMEOUT_NS) {
             val index = codec.dequeueOutputBuffer(info, 10_000)
             try {
                 if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) track = muxer.addTrack(codec.outputFormat)
@@ -305,6 +309,9 @@ class Exporter(
         /** Android'in yazılım AAC-LC kodlayıcısının gecikmesi; API 29 ve 35'te uçtan uca testle ölçülür. */
         private const val ENCODER_DELAY = 2048
         private const val FRAME_TIMEOUT_NS = 20_000_000_000L
+
+        /** Durdurulan kodlayıcının akışı bitirmesi en çok bu kadar beklenir. */
+        private const val CLOSE_TIMEOUT_NS = 2_000_000_000L
     }
 }
 

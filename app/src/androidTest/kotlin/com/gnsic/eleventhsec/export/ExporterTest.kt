@@ -250,6 +250,17 @@ class ExporterTest {
         }
     }
 
+    /** Kare işlerken kapatılan kodlayıcı, Android 15'in kodek kitaplığında bütün uygulamayı çökertebilir. */
+    @Test
+    fun cancellingAtAnyMomentIsSafe() {
+        val p = project("n30.mp4")
+        val out = TestOutput.file("cancel.mp4")
+        for (round in 1..16) ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
+            val exporter = Exporter(context, p, ExportSettings(), fd.fileDescriptor)
+            assertThrows(ExportCancelled::class.java) { exporter.run { if (it * p.duration >= round) exporter.cancel() } }
+        }
+    }
+
     /**
      * Yazıcı, ses izi gelene kadar görüntüyü bekletir; çizim bu sırada kodlayıcıyı doldurup sıra bekler. Ses o
      * anda hata verirse çizim sonsuza dek beklememeli. Öndeki sesler, hatayı kodlayıcı dolana kadar geciktirir.
