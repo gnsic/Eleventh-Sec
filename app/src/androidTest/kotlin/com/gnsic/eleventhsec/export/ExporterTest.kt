@@ -27,6 +27,7 @@ import com.gnsic.eleventhsec.core.model.Project
 import com.gnsic.eleventhsec.core.model.Property
 import com.gnsic.eleventhsec.core.model.TextContent
 import com.gnsic.eleventhsec.core.model.TransitionType
+import com.gnsic.eleventhsec.core.model.assetId
 import com.gnsic.eleventhsec.core.time.FrameRate
 import com.gnsic.eleventhsec.gl.Compositor
 import com.gnsic.eleventhsec.gl.Offscreen
@@ -39,8 +40,6 @@ import com.gnsic.eleventhsec.core.plan.ClipPlan
 import com.gnsic.eleventhsec.core.plan.FramePlanner
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -251,29 +250,28 @@ class ExporterTest {
         }
     }
 
-    /** Durdurma, kare tam kodlayıcıya verilirken de gelebilir; çizim dolu kodlayıcıyı sonsuza dek beklememeli. */
+    /**
+     * Yazıcı, ses izi gelene kadar görüntüyü bekletir; çizim bu sırada kodlayıcıyı doldurup sıra bekler. Ses o
+     * anda hata verirse çizim sonsuza dek beklememeli. Öndeki sesler, hatayı kodlayıcı dolana kadar geciktirir.
+     */
     @Test
-    fun stoppingWhileAFrameIsHandedOverNeverHangs() {
-        val p = project("n30.mp4", width = 1280, height = 720)
-        val out = TestOutput.file("stop.mp4")
-        for (round in 0 until 24) {
-            ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
-                val exporter = Exporter(context, p, ExportSettings(), fd.fileDescriptor)
-                val started = CountDownLatch(1)
-                val work = thread {
-                    try {
-                        exporter.run { started.countDown() }
-                    } catch (_: ExportCancelled) {
-                    }
-                }
-                assertTrue("$round. dışa aktarma başlamadı", started.await(60, TimeUnit.SECONDS))
-                Thread.sleep(round * 7L)
-                exporter.cancel()
-                work.join(20_000)
-                assertFalse("$round. iptal takıldı", work.isAlive)
-            }
-        }
-        out.delete()
+    fun aLateSoundFailureDoesNotHang() {
+        assumeTrue("bu cihaz AC-3 çözüyor", AudioFeed.open(context, TestMedia.uri("beeps_ac3.mp4")) == null)
+        val video = project("n30.mp4").let { p -> p.updateLayer(p.layers.single().id) { it.copy(muted = true) } }
+        val sound = MediaProbe.probe(context, TestMedia.uri("beeps.mp3"))!!
+        val bad = MediaProbe.probe(context, TestMedia.uri("beeps_ac3.mp4"))!!
+        var p = video
+        repeat(16) { p = p.insertMedia(listOf(sound), 10, null)!!.project }
+        p = p.insertMedia(listOf(bad), 10, null)!!.project
+        val badId = p.assets.values.single { it.name == bad.name }.id
+        p = p.copy(layers = p.layers.sortedBy { layer -> layer.clips.any { it.assetId == badId } })
+        assertEquals(18, p.layers.size)
+
+        var error: ExportException? = null
+        val work = thread { error = failure(p) }
+        work.join(60_000)
+        assertFalse("dışa aktarma takıldı", work.isAlive)
+        assertEquals(ExportFailure.SOUND_UNSUPPORTED, error?.reason)
     }
 
     private fun failure(name: String, flags: Int, leastSpace: Long? = null, largestFile: Long? = null): ExportException {
