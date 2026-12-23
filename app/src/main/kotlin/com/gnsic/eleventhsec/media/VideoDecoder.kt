@@ -232,7 +232,7 @@ class VideoDecoder(
         if (times.isEmpty) throw UnreadableVideo(IOException("video izinde kare yok"))
         var wanted = times.time(index)
         var first = times.time(maxOf(index - r.history, 0))
-        if (first == wanted && isReleased(wanted)) return resolve(r, wanted)
+        if (first == wanted && isLastReleased(wanted)) return resolve(r, wanted)
         if (!reachable(first)) seek(first)
         while (isCurrent(r)) {
             feed()
@@ -263,7 +263,11 @@ class VideoDecoder(
 
     private fun isCurrent(r: Request) = lock.withLock { request === r && !closed }
 
-    private fun isReleased(pts: Long) = lock.withLock { latched?.pts == pts || released.any { it.pts == pts } }
+    /**
+     * Dokuya en son verilen kare. Daha öncekiler dokuda görünse bile sayılmaz: GL tarafı, sıradaki kareyi alıp onların
+     * yerine koyuyor olabilir.
+     */
+    private fun isLastReleased(pts: Long) = lock.withLock { (released.lastOrNull() ?: latched)?.pts == pts }
 
     private fun resolve(r: Request, pts: Long) {
         lock.withLock {

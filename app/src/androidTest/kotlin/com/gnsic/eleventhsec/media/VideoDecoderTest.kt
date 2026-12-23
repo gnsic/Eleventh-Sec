@@ -82,6 +82,17 @@ class VideoDecoderTest {
     private fun target(player: Player, frame: Int, rate: FrameRate): Long =
         SourceSampler.timeUs(frame * 100L, rate) + SourceSampler.toleranceUs(player.asset.frameDurationUs, 100, rate)
 
+    private fun VideoDecoder.hidden(field: String): Any? = javaClass.getDeclaredField(field).apply { isAccessible = true }.get(this)
+
+    private fun waitUntil(seconds: Int, done: () -> Boolean): Boolean {
+        val end = SystemClock.uptimeMillis() + seconds * 1000
+        while (!done()) {
+            if (SystemClock.uptimeMillis() > end) return false
+            Thread.sleep(10)
+        }
+        return true
+    }
+
     @Test
     fun sequentialPlaybackHitsEveryFrame() = Player("n30.mp4").use { player ->
         val numbers = (0 until 100).map { player.numberAt(target(player, it, FrameRate.FPS_30)) }
@@ -155,6 +166,22 @@ class VideoDecoderTest {
     fun newestRequestWins() = Player("n30.mp4").use { player ->
         for (frame in listOf(200, 10, 150, 90)) player.decoder.request(target(player, frame, FrameRate.FPS_30))
         assertEquals(33, player.numberAt(target(player, 33, FrameRate.FPS_30)))
+    }
+
+    /**
+     * Oynatırken duraklatınca ekrandaki kare, sıradaki çoktan kuyruğa girmişken yeniden istenir. Kuyruktaki dokuda onun
+     * yerini alabilir; o zaman kare baştan çözülmeli, bir daha gelmeyecek kare beklenmemeli.
+     */
+    @Test
+    fun theShownFrameComesBackAfterTheNextOneIsQueued() = Player("n30.mp4").use { player ->
+        // İki iş parçacığının yarışıdır; tek deneme hatayı kaçırabilir.
+        for (frame in 0 until 60) {
+            val shown = target(player, frame, FrameRate.FPS_30)
+            assertEquals(frame, player.numberAt(shown))
+            val next = player.decoder.request(target(player, frame + 1, FrameRate.FPS_30))
+            assertTrue("sıradaki kare gelmedi", waitUntil(20) { next.frame != null && player.decoder.hidden("arrived") as Int > 0 })
+            assertEquals("duraklatılan kare", frame, player.numberAt(shown))
+        }
     }
 
     @Test
@@ -237,15 +264,7 @@ class VideoDecoderTest {
     fun theTextureOutlivesAFailedDecoder() {
         val player = Player("n30.mp4")
         assertEquals(10, player.numberAt(target(player, 10, FrameRate.FPS_30)))
-        val texture = VideoDecoder::class.java.getDeclaredField("surfaceTexture").apply { isAccessible = true }.get(player.decoder) as SurfaceTexture
-        fun waitUntil(seconds: Int, done: () -> Boolean): Boolean {
-            val end = SystemClock.uptimeMillis() + seconds * 1000
-            while (!done()) {
-                if (SystemClock.uptimeMillis() > end) return false
-                Thread.sleep(10)
-            }
-            return true
-        }
+        val texture = player.decoder.hidden("surfaceTexture") as SurfaceTexture
         Breakage.kill(player.decoder)
         player.decoder.request(target(player, 11, FrameRate.FPS_30))
         assertTrue("bozulmadı", waitUntil(20) { player.decoder.failure != null })
