@@ -97,9 +97,10 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
         val project = editor.project
         val selection = editor.session.selection
         val open = kind
-        if (selection is Selection.OfCut) {
+        val locked = locked()
+        if (selection is Selection.OfCut && !locked) {
             if (open != PanelKind.TRANSITION) return open(PanelKind.TRANSITION)
-        } else if (open != null && (!open.appliesTo(project, selection) || locked())) {
+        } else if (open != null && (locked || !open.appliesTo(project, selection))) {
             kind = null
             panel = null
         }
@@ -159,9 +160,14 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
         }
     }
 
+    /** Seçili klibin ya da kesmenin katmanı kilitli; özellikleri değiştirilemez. */
     private fun locked(): Boolean {
-        val clip = editor.clip ?: return false
-        return editor.project.layerOf(clip.id)!!.locked
+        val clipId = when (val s = editor.session.selection) {
+            is Selection.OfClip -> s.id
+            is Selection.OfCut -> s.clipId
+            Selection.None, is Selection.OfLayer -> return false
+        }
+        return editor.project.layerOf(clipId)!!.locked
     }
 
     // --- araçlar ------------------------------------------------------------
@@ -169,7 +175,9 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
     private fun tools(): List<Tool> {
         val project = editor.project
         return when (val s = editor.session.selection) {
-            Selection.None, is Selection.OfCut -> addTools(null)
+            Selection.None -> addTools(null)
+            // Katman kilitli; değilse bunların yerinde geçiş paneli açıktır.
+            is Selection.OfCut -> lockedTools(project.layerOf(s.clipId)!!)
             is Selection.OfClip -> clipTools(project.findClip(s.id)!!, project.layerOf(s.id)!!)
             is Selection.OfLayer -> layerTools(project.layer(s.id)!!)
         }
@@ -197,13 +205,17 @@ class ToolsView(context: Context, private val editor: Editor) : LinearLayout(con
         }.show()
     }
 
+    private fun lockedTools(layer: Layer): List<Tool> = listOf(
+        addMenu(null),
+        Tool(R.string.unlock_layer) { editor.session.edit { p -> p.updateLayer(layer.id) { it.copy(locked = false) } } },
+    )
+
     private fun clipTools(clip: Clip, layer: Layer): List<Tool> {
         val session = editor.session
         val at = editor.frame
         shownAt = clip.cutsAt(at)
         val (inside, splits) = shownAt
-        val unlock = Tool(R.string.unlock_layer) { session.edit { p -> p.updateLayer(layer.id) { it.copy(locked = false) } } }
-        if (layer.locked) return listOf(addMenu(null), unlock)
+        if (layer.locked) return lockedTools(layer)
         return buildList {
             add(addMenu(null))
             val asset = clip.assetId

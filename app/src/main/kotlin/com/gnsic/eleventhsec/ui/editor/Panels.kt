@@ -109,7 +109,10 @@ abstract class Panel(context: Context, protected val editor: Editor) : LinearLay
     /** Sürgü oynarken [change] canlı uygulanır; bırakınca tek geri alma adımı olur. */
     protected fun apply(done: Boolean, change: (Project) -> Project) {
         editor.session.drag(this, change)
-        if (done) editor.session.finishDrag()
+        if (!done) return
+        editor.session.finishDrag()
+        // Oynarken ya da değer değişmediyse panel kendiliğinden yenilenmez; sürgü parmağın bıraktığı yerde kalırdı.
+        refresh()
     }
 
     protected fun string(id: Int, vararg args: Any): String = context.getString(id, *args)
@@ -128,6 +131,7 @@ class SliderRow(
     private val onChange: (value: Float, done: Boolean) -> Unit,
 ) : LinearLayout(context) {
     private var value = Float.NaN
+    private var held = false
     private val slider = SeekBar(context)
     private val number = context.textButton("") { context.askNumber(context.getString(title), value, limits) { onChange(it, true) } }
     private val key: ImageButton? = onKey?.let { context.iconButton(R.drawable.ic_key, R.string.keyframe, it) }
@@ -141,8 +145,6 @@ class SliderRow(
         slider.max = STEPS
         slider.contentDescription = context.getString(title)
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            private var held = false
-
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                 // Klavye ya da erişilebilirlik ile değişince tutma olayı gelmez.
                 if (fromUser) onChange(scale.value(progress / STEPS.toFloat()), !held)
@@ -165,13 +167,11 @@ class SliderRow(
     }
 
     fun show(value: Float, scale: SliderScale = this.scale) {
-        if (value == this.value && scale === this.scale) return
+        if (value != this.value) number.text = format(value)
         this.value = value
         this.scale = scale
-        number.text = format(value)
-        // Parmak sürgüdeyken yuvarlanan değer sürgüyü geri itmesin.
-        val progress = (scale.position(value) * STEPS).roundToInt()
-        if (!slider.isPressed) slider.progress = progress
+        // Parmak sürgüdeyken yuvarlanan ya da sınırlanan değer sürgüyü geri itmesin; bırakılınca gerçek yerine gelir.
+        if (!held) slider.progress = (scale.position(value) * STEPS).roundToInt()
     }
 
     /** [state]: null = anahtar kare yok, false = var ama bu karede değil, true = bu karede. */
