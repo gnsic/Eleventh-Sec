@@ -21,6 +21,9 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
 import kotlin.concurrent.withLock
 
+/** Dosyanın kendisi okunamıyor; başka çözücü denemek işe yaramaz. */
+class UnreadableVideo(cause: Exception) : IOException(cause.message, cause)
+
 /**
  * Tek videoyu kendi iş parçacığında, kareye tam konumlanarak çözer.
  *
@@ -33,7 +36,8 @@ class VideoDecoder(
     val asset: Asset,
     private val realtime: Boolean,
     arrivals: Handler,
-    private val softwareOnly: Boolean = false,
+    /** Donanım çözücüsü bozulduysa: önce diğerleri denenir. */
+    private val preferSoftware: Boolean = false,
     private val onChange: () -> Unit,
 ) : AutoCloseable {
 
@@ -192,6 +196,8 @@ class VideoDecoder(
             if (::codec.isInitialized) codec.release()
             if (::track.isInitialized) track.close()
             if (::times.isInitialized) times.close()
+            // Hata sonrasında da GL tarafı dokuyu kullanıyor olabilir; o bırakmadan yok edilemez.
+            lock.withLock { while (!closed) changed.await() }
             surface.release()
             surfaceTexture.release()
         }
@@ -204,15 +210,21 @@ class VideoDecoder(
 
     private fun open() {
         val uri = Uri.parse(asset.uri)
-        times = FrameTimes(MediaTrack.open(context, uri, MediaTrack.VIDEO))
-        track = MediaTrack.open(context, uri, MediaTrack.VIDEO)
+        try {
+            times = FrameTimes(MediaTrack.open(context, uri, MediaTrack.VIDEO))
+            track = MediaTrack.open(context, uri, MediaTrack.VIDEO)
+        } catch (e: IOException) {
+            throw UnreadableVideo(e)
+        } catch (e: SecurityException) {
+            throw UnreadableVideo(e)
+        }
         val names = decoders(track.format) // Dolby Vision'da biçimi uyumlu katmana çevirebilir.
         codec = start(names, formats(track.format, realtime), surface)
     }
 
     private fun serve(r: Request) {
         val index = times.find(r.targetUs)
-        if (times.isEmpty) throw IOException("video izinde kare yok")
+        if (times.isEmpty) throw UnreadableVideo(IOException("video izinde kare yok"))
         var wanted = times.time(index)
         var first = times.time(maxOf(index - r.history, 0))
         if (first == wanted && isReleased(wanted)) return resolve(r, wanted)
@@ -288,13 +300,15 @@ class VideoDecoder(
         }
     }
 
-    /** Kullanılabilecek çözücüler: önce donanım, sonra yazılım. */
+    /**
+     * Kullanılabilecek çözücüler: önce donanım, sonra yazılım; [preferSoftware] ile tersi. Android 10
+     * emülatörü yazılım çözücüsünü ne donanım ne yazılım diye tanıtır, bu yüzden yalnızca donanıma bakılır.
+     */
     private fun decoders(format: MediaFormat): List<String> {
         val mime = format.getString(MediaFormat.KEY_MIME)!!
         val found = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { codec ->
             !codec.isEncoder && !codec.isAlias && codec.supportedTypes.any { it.equals(mime, ignoreCase = true) } &&
-                !codec.getCapabilitiesForType(mime).isFeatureRequired(CodecCapabilities.FEATURE_SecurePlayback) &&
-                (!softwareOnly || codec.isSoftwareOnly)
+                !codec.getCapabilitiesForType(mime).isFeatureRequired(CodecCapabilities.FEATURE_SecurePlayback)
         }
         if (found.isEmpty() && mime == MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION) {
             // Dolby Vision çözücüsü olmayan aygıtta uyumlu HEVC katmanı oynatılır.
@@ -304,7 +318,11 @@ class VideoDecoder(
             return decoders(format)
         }
         return found.sortedWith(
-            compareBy({ !fits(it.getCapabilitiesForType(mime), format) }, { !it.isHardwareAccelerated }),
+            compareBy(
+                { preferSoftware && it.isHardwareAccelerated },
+                { !fits(it.getCapabilitiesForType(mime), format) },
+                { !it.isHardwareAccelerated },
+            ),
         ).map { it.name }
     }
 

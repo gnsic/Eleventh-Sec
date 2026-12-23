@@ -41,6 +41,9 @@ class StillTextures(
     private val loaded = ConcurrentLinkedQueue<Loaded>()
     private var clock = 0L
 
+    /** Açılamayan görseller. */
+    val broken: Set<Asset> get() = missing
+
     @Volatile
     private var closed = false
 

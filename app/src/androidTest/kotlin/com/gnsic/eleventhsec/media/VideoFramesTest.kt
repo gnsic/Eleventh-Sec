@@ -1,7 +1,9 @@
 package com.gnsic.eleventhsec.media
 
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.gnsic.eleventhsec.Breakage
 import com.gnsic.eleventhsec.TestMedia
 import com.gnsic.eleventhsec.core.edit.insertMedia
 import com.gnsic.eleventhsec.core.edit.relink
@@ -216,5 +218,58 @@ class VideoFramesTest {
         frames.await(frames.request(lost, FramePlanner.plan(lost, 5), 1f), 10_000)
         assertEquals(1, frames.broken.size)
         assertEquals(listOf(5), numbers(good, 5).values.toList())
+    }
+
+    private fun decoders() = Breakage.videoDecoders(frames)
+
+    /** Bozar, sıradaki isteğin hatayı ortaya çıkarmasını ve çözücünün kapanmasını bekler. */
+    private fun killIdle(project: Project, next: Int) {
+        val victims = decoders()
+        victims.forEach(Breakage::kill)
+        frames.request(project, FramePlanner.plan(project, next), 1f)
+        val end = SystemClock.uptimeMillis() + 20_000
+        while (victims.any { it.failure == null }) {
+            assertTrue("çözücüler bozulmadı", SystemClock.uptimeMillis() < end)
+            Thread.sleep(5)
+        }
+        Thread.sleep(300)
+    }
+
+    /** Android'in kodek servisi çökebilir; hata çok sonra fark edilse de klip görünmeye devam etmeli. */
+    @Test
+    fun aDecoderThatDiedIsReplaced() {
+        val p = project("n30.mp4")
+        assertEquals(listOf(10), numbers(p, 10).values.toList())
+        killIdle(p, 11)
+        assertEquals(listOf(12), numbers(p, 12).values.toList())
+        assertEquals(emptySet<Long>(), frames.broken)
+    }
+
+    /** Servis çökünce bütün çözücüler birden ölür; bu, dosyanın bozuk sayılması için yeterli değildir. */
+    @Test
+    fun allDecodersDyingTogetherCountsAsOneFailure() {
+        val base = project("n30.mp4")
+        val p = base.insertMedia(listOf(base.assets.values.single()), 30, null)!!.project
+        for (frame in listOf(40, 50)) {
+            assertEquals(listOf(frame - 30, frame), numbers(p, frame).values.sorted())
+            assertEquals(2, decoders().size)
+            killIdle(p, frame + 1)
+        }
+        assertEquals(listOf(30, 60), numbers(p, 60).values.sorted())
+        assertEquals(emptySet<Long>(), frames.broken)
+    }
+
+    /** Aynı dosya iki yerde görünürken birinin yedeği aranır; diğerinin çözücüsü elinden alınmamalı. */
+    @Test
+    fun aReplacementIsNotTakenFromTheOtherClip() {
+        val base = project("n30.mp4")
+        val p = base.insertMedia(listOf(base.assets.values.single()), 30, null)!!.project
+        for (victim in 0..1) {
+            assertEquals(listOf(10, 40), numbers(p, 40).values.sorted())
+            Breakage.kill(decoders()[victim])
+            for (frame in 41..43) assertEquals("$victim. çözücü öldü", listOf(frame - 30, frame), numbers(p, frame).values.sorted())
+            frames.releaseAll()
+            frames.forgetFailures()
+        }
     }
 }

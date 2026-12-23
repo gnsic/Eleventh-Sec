@@ -147,6 +147,7 @@
     <string name="export_failed">Couldn’t export</string>
     <string name="export_error_encoder">This device can’t encode %1$s video.</string>
     <string name="export_error_media">Can’t read %1$s. Locate the media or delete the clip.</string>
+    <string name="export_error_sound">This device can’t decode the sound in %1$s. Turn its sound off or replace the file, then try again.</string>
     <string name="export_error_space">Not enough free space.</string>
     <string name="export_error_large">Android 10 can’t write a video over 4 GB. Choose a lower quality or H.265.</string>
     <string name="export_error_time">Android stopped the export because it ran in the background for too long. Keep the app open and try again.</string>

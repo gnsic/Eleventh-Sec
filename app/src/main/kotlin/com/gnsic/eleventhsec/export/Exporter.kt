@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
-enum class ExportFailure { EMPTY_PROJECT, NO_ENCODER, MEDIA_UNAVAILABLE, NO_SPACE, TOO_LARGE, TIME_LIMIT, OTHER }
+enum class ExportFailure { EMPTY_PROJECT, NO_ENCODER, MEDIA_UNAVAILABLE, SOUND_UNSUPPORTED, NO_SPACE, TOO_LARGE, TIME_LIMIT, OTHER }
 
 class ExportException(val reason: ExportFailure, val detail: String = "", cause: Throwable? = null) :
     Exception("$reason $detail", cause)
@@ -65,6 +65,10 @@ class Exporter(
     /** Kodlanan son video karesi; ses bunun en çok bir saniye önünden gider. */
     @Volatile
     private var rendered = 0
+
+    /** Kodlayıcıya son karenin verildiği an, [System.nanoTime]; çizim sürüyorsa 0. */
+    @Volatile
+    private var renderedAt = 0L
 
     private lateinit var muxer: TrackMuxer
 
@@ -149,10 +153,15 @@ class Exporter(
                 render(egl, window, encoder.rotated, onProgress)
                 egl.destroy(window)
             }
-            if (!stopped) encoder.codec.signalEndOfInputStream()
         } catch (e: Throwable) {
             failure.compareAndSet(null, e)
         }
+        try {
+            encoder.codec.signalEndOfInputStream()
+        } catch (e: IllegalStateException) {
+            failure.compareAndSet(null, e)
+        }
+        renderedAt = System.nanoTime()
         drain.join()
         return written
     }
@@ -169,6 +178,7 @@ class Exporter(
                 await(renderer, prepared)
                 if (stopped) return
                 renderer.draw(prepared, upright?.framebuffer ?: 0, width, height)
+                renderer.stills.broken.firstOrNull()?.let { throw unavailable(it) }
                 if (upright != null) renderer.compositor.copyTurned(upright, 0)
                 egl.setPresentationTime(window, rate.frameToNs(frame))
                 if (!egl.swap(window)) throw ExportException(ExportFailure.OTHER, "eglSwapBuffers")
@@ -189,19 +199,27 @@ class Exporter(
         renderer.videos.broken.firstOrNull()?.let { throw unavailable(project.assets.getValue(it)) }
     }
 
-    /** Kodlayıcının çıktısını dosyaya taşır; yazılan kare sayısını döndürür. */
+    /**
+     * Kodlayıcının çıktısını dosyaya taşır; yazılan kare sayısını döndürür. Durdurulunca yazmaz ama akış bitene
+     * kadar boşaltır: dolu kodlayıcıya kare vermek sonsuza dek bekler, kare işlerken kapatılan kodlayıcı da
+     * Android 15'te uygulamayı çökertebilir.
+     */
     private fun drain(codec: MediaCodec): Int {
         val info = MediaCodec.BufferInfo()
         var track = -1
         var written = 0
-        while (!stopped) {
+        while (!stopped || renderedAt == 0L || System.nanoTime() - renderedAt < CLOSE_TIMEOUT_NS) {
             val index = codec.dequeueOutputBuffer(info, 10_000)
-            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) track = muxer.addTrack(codec.outputFormat)
-            if (index < 0) continue
-            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
-                muxer.write(track, codec.getOutputBuffer(index)!!, info)
-                written++
+            try {
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) track = muxer.addTrack(codec.outputFormat)
+                if (index >= 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
+                    muxer.write(track, codec.getOutputBuffer(index)!!, info)
+                    written++
+                }
+            } catch (e: Exception) {
+                failure.compareAndSet(null, e)
             }
+            if (index < 0) continue
             codec.releaseOutputBuffer(index, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
@@ -213,7 +231,9 @@ class Exporter(
     private fun encodeAudio(runs: List<AudioRun>) {
         val codec = createAudioEncoder()
         val mixer = Mixer(rate) { id ->
-            project.assets[id]?.let { AudioFeed.open(context, Uri.parse(it.uri)) }?.let(::SourceReader)
+            val asset = project.assets.getValue(id)
+            val feed = AudioFeed.open(context, Uri.parse(asset.uri)) ?: throw ExportException(ExportFailure.SOUND_UNSUPPORTED, asset.name)
+            SourceReader(feed)
         }
         try {
             mixer.setRuns(runs)
@@ -289,6 +309,9 @@ class Exporter(
         /** Android'in yazılım AAC-LC kodlayıcısının gecikmesi; API 29 ve 35'te uçtan uca testle ölçülür. */
         private const val ENCODER_DELAY = 2048
         private const val FRAME_TIMEOUT_NS = 20_000_000_000L
+
+        /** Durdurulan kodlayıcının akışı bitirmesi en çok bu kadar beklenir. */
+        private const val CLOSE_TIMEOUT_NS = 2_000_000_000L
     }
 }
 

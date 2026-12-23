@@ -87,6 +87,8 @@ def main():
         ffmpeg("-itsoffset", "0.1", "-i", OUT / "n30.mp4", "-i", OUT / "beeps.m4a", "-map", "0:v", "-map", "1:a", "-t", "2",
                "-c", "copy", OUT / "late.mp4")
         ffmpeg("-i", stereo, "-t", "4", "-c:a", "libmp3lame", "-b:a", "96k", OUT / "beeps.mp3")
+        # Android'in kendi çözücüleri arasında AC-3 yoktur: dosya açılır, sesi çözülemez.
+        ffmpeg("-i", mono, "-t", "1", "-c:a", "ac3", "-b:a", "64k", OUT / "beeps_ac3.mp4")
 
     # Dört renkli görsel: sol üst kırmızı, sağ üst yeşil, sol alt mavi, sağ alt beyaz.
     quad = np.zeros((90, 160, 3), dtype=np.uint8)

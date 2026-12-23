@@ -13,6 +13,7 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
 
 /** Uygulamanın tek proje deposu ve onun iş parçacığı; yazmalar sırayla yapılır. */
 class Projects private constructor(private val context: Context) {
@@ -50,11 +51,13 @@ class Projects private constructor(private val context: Context) {
 /** Projeyi değişikliklerden kısa süre sonra kendiliğinden kaydeder. Ana iş parçacığından kullanılır. */
 class AutoSave(private val projects: Projects, private val onError: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
-    private var pending: Project? = null
+
+    /** Henüz diske ulaşmamış son hal; yazılamazsa sonraki [save] ya da [flush] yeniden dener. */
+    private val pending = AtomicReference<Project?>()
     private val later = Runnable(::save)
 
     fun changed(project: Project) {
-        pending = project
+        pending.set(project)
         main.removeCallbacks(later)
         main.postDelayed(later, DELAY_MS)
     }
@@ -72,11 +75,13 @@ class AutoSave(private val projects: Projects, private val onError: () -> Unit) 
     /** Bekleyen kaydı gecikmeden sıraya koyar; bitmesini beklemez. */
     fun save() {
         main.removeCallbacks(later)
-        val project = pending ?: return
-        pending = null
+        if (pending.get() == null) return
         projects.io.execute {
+            val project = pending.get() ?: return@execute
             try {
                 projects.store.save(project)
+                // Yazarken yeni bir düzenleme geldiyse o beklemeyi sürdürür.
+                pending.compareAndSet(project, null)
             } catch (_: IOException) {
                 main.post(onError)
             }

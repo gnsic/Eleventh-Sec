@@ -1,5 +1,6 @@
 package com.gnsic.eleventhsec.export
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -20,11 +21,13 @@ import com.gnsic.eleventhsec.core.edit.setSpeed
 import com.gnsic.eleventhsec.core.edit.setTransition
 import com.gnsic.eleventhsec.core.edit.split
 import com.gnsic.eleventhsec.core.edit.trimEnd
+import com.gnsic.eleventhsec.core.edit.updateLayer
 import com.gnsic.eleventhsec.core.model.Clip
 import com.gnsic.eleventhsec.core.model.Project
 import com.gnsic.eleventhsec.core.model.Property
 import com.gnsic.eleventhsec.core.model.TextContent
 import com.gnsic.eleventhsec.core.model.TransitionType
+import com.gnsic.eleventhsec.core.model.assetId
 import com.gnsic.eleventhsec.core.time.FrameRate
 import com.gnsic.eleventhsec.gl.Compositor
 import com.gnsic.eleventhsec.gl.Offscreen
@@ -35,11 +38,16 @@ import com.gnsic.eleventhsec.media.frameNumber
 import com.gnsic.eleventhsec.render.FrameRenderer
 import com.gnsic.eleventhsec.core.plan.ClipPlan
 import com.gnsic.eleventhsec.core.plan.FramePlanner
+import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.concurrent.thread
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -242,6 +250,41 @@ class ExporterTest {
         }
     }
 
+    /** Kare işlerken kapatılan kodlayıcı, Android 15'in kodek kitaplığında bütün uygulamayı çökertebilir. */
+    @Test
+    fun cancellingAtAnyMomentIsSafe() {
+        val p = project("n30.mp4")
+        val out = TestOutput.file("cancel.mp4")
+        for (round in 1..16) ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
+            val exporter = Exporter(context, p, ExportSettings(), fd.fileDescriptor)
+            assertThrows(ExportCancelled::class.java) { exporter.run { if (it * p.duration >= round) exporter.cancel() } }
+        }
+    }
+
+    /**
+     * Yazıcı, ses izi gelene kadar görüntüyü bekletir; çizim bu sırada kodlayıcıyı doldurup sıra bekler. Ses o
+     * anda hata verirse çizim sonsuza dek beklememeli. Öndeki sesler, hatayı kodlayıcı dolana kadar geciktirir.
+     */
+    @Test
+    fun aLateSoundFailureDoesNotHang() {
+        assumeTrue("bu cihaz AC-3 çözüyor", AudioFeed.open(context, TestMedia.uri("beeps_ac3.mp4")) == null)
+        val video = project("n30.mp4").let { p -> p.updateLayer(p.layers.single().id) { it.copy(muted = true) } }
+        val sound = MediaProbe.probe(context, TestMedia.uri("beeps.mp3"))!!
+        val bad = MediaProbe.probe(context, TestMedia.uri("beeps_ac3.mp4"))!!
+        var p = video
+        repeat(16) { p = p.insertMedia(listOf(sound), 10, null)!!.project }
+        p = p.insertMedia(listOf(bad), 10, null)!!.project
+        val badId = p.assets.values.single { it.name == bad.name }.id
+        p = p.copy(layers = p.layers.sortedBy { layer -> layer.clips.any { it.assetId == badId } })
+        assertEquals(18, p.layers.size)
+
+        var error: ExportException? = null
+        val work = thread { error = failure(p) }
+        work.join(60_000)
+        assertFalse("dışa aktarma takıldı", work.isAlive)
+        assertEquals(ExportFailure.SOUND_UNSUPPORTED, error?.reason)
+    }
+
     private fun failure(name: String, flags: Int, leastSpace: Long? = null, largestFile: Long? = null): ExportException {
         val p = project("n30.mp4").let { it.trimEnd(it.all[0].id, 10) }
         val out = TestOutput.file(name).also(File::delete)
@@ -275,19 +318,44 @@ class ExporterTest {
         assertEquals(ExportFailure.TOO_LARGE, failure("large.mp4", 0, largestFile = 10_000).reason)
     }
 
+    private fun failure(project: Project): ExportException {
+        val out = TestOutput.file("failure.mp4")
+        ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
+            return assertThrows(ExportException::class.java) { Exporter(context, project, ExportSettings(), fd.fileDescriptor).run {} }
+        }
+    }
+
     @Test
     fun missingMediaIsReportedByName() {
         val base = project("n30.mp4")
-        val p = base.copy(assets = base.assets.mapValues { it.value.copy(uri = "file:///yok.mp4") })
-        val out = TestOutput.file("missing.mp4")
-        ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
-            try {
-                Exporter(context, p, ExportSettings(), fd.fileDescriptor).run {}
-                fail("eksik medyayla dışa aktarıldı")
-            } catch (e: ExportException) {
-                assertEquals(ExportFailure.MEDIA_UNAVAILABLE, e.reason)
-                assertEquals("n30.mp4", e.detail)
-            }
+        val error = failure(base.copy(assets = base.assets.mapValues { it.value.copy(uri = "file:///yok.mp4") }))
+        assertEquals(ExportFailure.MEDIA_UNAVAILABLE to "n30.mp4", error.reason to error.detail)
+    }
+
+    /** Yarısı eksik indirilmiş fotoğrafın başlığı okunur ama kendisi açılmaz; videoya siyah olarak girmemeli. */
+    @Test
+    fun damagedImageIsReportedByName() {
+        val whole = ByteArrayOutputStream()
+        val picture = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        picture.compress(Bitmap.CompressFormat.JPEG, 90, whole)
+        val file = File(context.cacheDir, "yarim.jpg")
+        file.writeBytes(whole.toByteArray().let { it.copyOf(it.size / 2) })
+        try {
+            val image = MediaProbe.probe(context, Uri.fromFile(file))!!
+            val error = failure(Project("p", "Test", 320, 180, FrameRate.FPS_30).insertMedia(listOf(image), 0, null)!!.project)
+            assertEquals(ExportFailure.MEDIA_UNAVAILABLE to "yarim.jpg", error.reason to error.detail)
+        } finally {
+            file.delete()
         }
+    }
+
+    /** Sesi çözülemeyen dosya sessizce sessiz kalmamalı; sesi kapatılınca dışa aktarılabilmeli. */
+    @Test
+    fun soundThatCannotBeDecodedIsReportedByName() {
+        assumeTrue("bu cihaz AC-3 çözüyor", AudioFeed.open(context, TestMedia.uri("beeps_ac3.mp4")) == null)
+        val p = project("beeps_ac3.mp4")
+        val error = failure(p)
+        assertEquals(ExportFailure.SOUND_UNSUPPORTED to "beeps_ac3.mp4", error.reason to error.detail)
+        export(p.updateLayer(p.layers.single().id) { it.copy(muted = true) }, "ac3_muted.mp4")
     }
 }
