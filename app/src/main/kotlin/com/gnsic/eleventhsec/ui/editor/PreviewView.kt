@@ -49,6 +49,9 @@ class PreviewView(context: Context, private var project: Project, private val li
         fun onDrag(change: (Project) -> Project)
 
         fun onDragEnd()
+
+        /** Sistem hareketi yarıda kesti; geri alınmalı. */
+        fun onDragCancel()
     }
 
     private val picture = SurfaceView(context).apply {
@@ -180,9 +183,9 @@ class PreviewView(context: Context, private var project: Project, private val li
                 MotionEvent.ACTION_MOVE -> move(event)
                 MotionEvent.ACTION_UP -> {
                     if (!moved) tap(event)
-                    end()
+                    end(cancelled = false)
                 }
-                MotionEvent.ACTION_CANCEL -> end()
+                MotionEvent.ACTION_CANCEL -> end(cancelled = true)
             }
             return true
         }
@@ -229,8 +232,10 @@ class PreviewView(context: Context, private var project: Project, private val li
             gesture = TransformGesture(clip, snapDistance = dp(8) / scale)
         }
 
-        private fun end() {
-            if (gesture != null) listener.onDragEnd()
+        private fun end(cancelled: Boolean) {
+            if (gesture != null) {
+                if (cancelled) listener.onDragCancel() else listener.onDragEnd()
+            }
             gesture = null
             invalidate()
         }

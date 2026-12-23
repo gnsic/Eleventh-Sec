@@ -49,6 +49,7 @@ class TimelineViewTest {
         override fun onDrag(change: (Project) -> Project) = Unit
         override fun onPeek(frame: Int) = Unit
         override fun onDragEnd(frame: Int) = Unit
+        override fun onDragCancel(frame: Int) = Unit
         override fun onMove(clipId: Long, drop: Drop, start: Int) = Unit
     }
 

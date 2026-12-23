@@ -204,26 +204,70 @@ class Ui {
     private fun between(a: PointF, b: PointF, t: Float) = PointF(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
 
     private fun send(down: Long, action: Int, points: List<PointF>, wait: Boolean = true, at: Long = SystemClock.uptimeMillis()) {
-        val properties = Array(points.size) { i ->
+        val event = event(down, action, points.indices.associateWith(points::get), at)
+        check(automation.injectInputEvent(event, wait)) { "dokunma gönderilemedi" }
+        event.recycle()
+    }
+
+    /** [fingers]: parmağın numarası ve yeri. */
+    private fun event(down: Long, action: Int, fingers: Map<Int, PointF>, at: Long): MotionEvent {
+        val properties = fingers.keys.map { finger ->
             MotionEvent.PointerProperties().apply {
-                id = i
+                id = finger
                 toolType = MotionEvent.TOOL_TYPE_FINGER
             }
         }
-        val coords = Array(points.size) { i ->
+        val coords = fingers.values.map { point ->
             MotionEvent.PointerCoords().apply {
-                x = points[i].x
-                y = points[i].y
+                x = point.x
+                y = point.y
                 pressure = 1f
                 size = 1f
             }
         }
-        val event = MotionEvent.obtain(
-            down, at, action, points.size, properties, coords, 0, 0, 1f, 1f, 0, 0,
+        return MotionEvent.obtain(
+            down, at, action, fingers.size, properties.toTypedArray(), coords.toTypedArray(), 0, 0, 1f, 1f, 0, 0,
             InputDevice.SOURCE_TOUCHSCREEN, 0,
         )
-        check(automation.injectInputEvent(event, wait)) { "dokunma gönderilemedi" }
-        event.recycle()
+    }
+
+    /**
+     * [view] görünümüne doğrudan verilen parmaklar: sistemin hareketi yarıda kesmesi ve parmakların basıp kalkma
+     * sırası gerçek dokunuşlarla denenemez. Noktalar görünümün içindedir.
+     */
+    inner class Fingers(private val view: View) {
+        private val down = SystemClock.uptimeMillis()
+
+        /** Android parmakları numara sırasıyla bildirir. */
+        private val fingers = sortedMapOf<Int, PointF>()
+
+        fun press(id: Int, at: PointF) {
+            fingers[id] = at
+            send(if (fingers.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN, id)
+        }
+
+        fun move(id: Int, to: PointF, steps: Int = 10) {
+            val from = fingers.getValue(id)
+            for (i in 1..steps) {
+                fingers[id] = between(from, to, i / steps.toFloat())
+                send(MotionEvent.ACTION_MOVE)
+            }
+        }
+
+        fun lift(id: Int) {
+            send(if (fingers.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP, id)
+            fingers -= id
+        }
+
+        /** Sistem hareketi devraldı. */
+        fun cancel() = send(MotionEvent.ACTION_CANCEL)
+
+        private fun send(action: Int, id: Int = fingers.firstKey()) {
+            val index = fingers.keys.indexOf(id) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+            val event = event(down, action or index, fingers, SystemClock.uptimeMillis())
+            main { view.dispatchTouchEvent(event) }
+            event.recycle()
+        }
     }
 
     // --- diğer

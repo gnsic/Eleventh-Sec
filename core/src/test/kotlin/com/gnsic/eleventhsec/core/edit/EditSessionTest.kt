@@ -60,13 +60,24 @@ class EditSessionTest {
         assertSame(start, session.project)
 
         session.drag(this) { it.trimEnd(second, 450) }
-        session.cancelDrag()
+        session.cancelDrag(this)
         assertSame(start, session.project)
         assertFalse(session.canUndo)
 
         session.drag(this) { it.trimEnd(second, 450) }
         session.undo()
         assertSame("geri al, süren hareketi de geri alır", start, session.project)
+    }
+
+    /** Metin yazarken önizlemeye değen parmak iptal edilebilir; yazılan onunla birlikte silinmemeli. */
+    @Test
+    fun `iptal baskasinin suren isini geri almaz`() {
+        val typing = Any()
+        session.drag(typing) { it.trimEnd(second, 500) }
+        session.cancelDrag(this)
+        assertEquals("ötekinin işi sürer", 500, session.project.duration)
+        session.cancelDrag(typing)
+        assertSame("kendi işi geri alınır", start, session.project)
     }
 
     @Test

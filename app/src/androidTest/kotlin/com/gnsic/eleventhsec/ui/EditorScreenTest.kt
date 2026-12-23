@@ -63,12 +63,17 @@ class EditorScreenTest {
         ui.waitFor(ui.string(R.string.export))
     }
 
-    /** Çizelgede [frame] karesinin [row] satırındaki ekran noktası. */
-    private fun at(frame: Int, row: Int, dx: Float = 0f): PointF {
+    private fun open(vararg pictures: String) = open { p -> p.insertMedia(pictures.map(::probe), 0, null)!!.project }
+
+    /** [frame] karesinin [row] satırındaki yeri, çizelgenin içinde. */
+    private fun spot(frame: Int, row: Int = 0, dx: Float = 0f): PointF {
         val timeline = ui.view<TimelineView>(editor!!)
-        val (x, y) = ui.main { timeline.geometry.x(frame) + dx to timeline.geometry.top(row) + timeline.geometry.metrics.row / 2 }
-        return ui.onScreen(timeline, x, y)
+        return ui.main { PointF(timeline.geometry.x(frame) + dx, timeline.geometry.top(row) + timeline.geometry.metrics.row / 2) }
     }
+
+    /** Çizelgede [frame] karesinin [row] satırındaki ekran noktası. */
+    private fun at(frame: Int, row: Int, dx: Float = 0f): PointF =
+        spot(frame, row, dx).let { ui.onScreen(ui.view<TimelineView>(editor!!), it.x, it.y) }
 
     private fun seek(frame: Int) = ui.main { editor!!.seek(frame) }
 
@@ -233,6 +238,96 @@ class EditorScreenTest {
         assertEquals("kafa projenin içinde", true, ui.main { editor!!.frame } in clip.end..project.duration)
         ui.tap(R.string.undo)
         assertEquals("uzatma tek adım", clip.end, clips.single().end)
+    }
+
+    /** Kenardan geri hareketi ya da bildirim paneli parmağı uygulamadan alır; bu, parmağı kaldırmak değildir. */
+    @Test
+    fun aTrimTheSystemInterruptsIsUndone() {
+        open("quad.png")
+        val before = project
+        val end = clips.single().end
+        val timeline = ui.view<TimelineView>(editor!!)
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        seek(end - 10)
+        val fingers = ui.Fingers(timeline)
+        val edge = spot(end, dx = 12f)
+        fingers.press(0, edge)
+        fingers.move(0, spot(end - 40, dx = 12f))
+        assertEquals("kırpma sürüyor", end - 40, clips.single().end)
+        // Kenarda bekleyen parmak klibi uzatırken çizelgeyi, onunla birlikte kafayı da kaydırır.
+        fingers.move(0, PointF(timeline.width - 1f, edge.y))
+        ui.waitUntil("çizelge kaymadı") { editor!!.frame > end }
+        fingers.cancel()
+        assertEquals("klip eski halinde", before, project)
+        assertEquals("kafa eski yerinde", end - 10, ui.main { editor!!.frame })
+        assertFalse("geri alınacak bir şey yok", ui.main { editor!!.session.canUndo })
+        ui.close(editor)
+        assertEquals("dosyada yarım kırpma kalmaz", before, store.list().single().project)
+    }
+
+    @Test
+    fun aPreviewDragTheSystemInterruptsIsUndone() {
+        open("quad.png")
+        val before = project
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        val preview = ui.view<PreviewView>(editor!!)
+        val center = ui.main { PointF(preview.width / 2f, preview.height / 2f) }
+        val fingers = ui.Fingers(preview)
+        fingers.press(0, center)
+        fingers.move(0, PointF(center.x + 200, center.y))
+        assertTrue("taşıma sürüyor", clips.single()[Property.X].value > 100)
+        fingers.cancel()
+        assertEquals("klip eski yerinde", before, project)
+        assertFalse("geri alınacak bir şey yok", ui.main { editor!!.session.canUndo })
+    }
+
+    /** Kırpılan uç tutan parmağı izler; ötekinin değmesi de tutanın önce kalkması da onu sıçratmaz. */
+    @Test
+    fun anotherFingerDoesNotMoveTheTrim() {
+        open("quad.png")
+        val before = project
+        val end = clips.single().end
+        val timeline = ui.view<TimelineView>(editor!!)
+        ui.tap(at(20, 0).x, at(20, 0).y)
+        // Yeni parmak boştaki en küçük numarayı alır; tutan parmak sonradan ikinci sıraya düşebilir.
+        for ((holding, other) in listOf(0 to 1, 1 to 0)) {
+            seek(end)
+            val fingers = ui.Fingers(timeline)
+            fingers.press(holding, spot(end, dx = 12f))
+            fingers.move(holding, spot(end - 20, dx = 12f))
+            fingers.press(other, spot(end - 60))
+            fingers.move(holding, spot(end - 30, dx = 12f))
+            assertEquals("tutan parmağın yanında", end - 30, clips.single().end)
+            fingers.lift(holding)
+            assertFalse("tutan parmak kalkınca kırpma biter", ui.main { timeline.isTrimming })
+            fingers.move(other, spot(end - 50))
+            fingers.lift(other)
+            assertEquals("bırakıldığı yerde", end - 30, clips.single().end)
+            ui.tap(R.string.undo)
+            assertEquals("kırpma tek adım", before, project)
+        }
+    }
+
+    /** Bir el klibi tutarken öteki Sil'e basabilir; taşınacak bir şey kalmaz. */
+    @Test
+    fun deletingTheHeldClipEndsTheMove() {
+        open { p -> p.insertText(TextContent("kalan"), 0, null).project.insertText(TextContent("tutulan"), 0, null).project }
+        val held = clips.single { (it.content as TextContent).text == "tutulan" }
+        val from = spot(20, project.layers.indexOfFirst { held in it.clips })
+        val timeline = ui.view<TimelineView>(editor!!)
+        val fingers = ui.Fingers(timeline)
+        fingers.press(0, from)
+        ui.waitUntil("klip tutulmadı") { editor!!.clip?.id == held.id }
+        // Kenarda bekleyen parmak çizelgeyi kaydırır, klip de onunla birlikte taşınmayı sürdürür.
+        fingers.move(0, PointF(timeline.width - 1f, from.y))
+        assertTrue("${written()}", "tutulan" in written())
+        ui.tap(R.string.delete)
+        val left = project
+        assertEquals("kalan", (clips.single().content as TextContent).text)
+        assertFalse("silinen klip parmağın altında kaldı: ${written()}", "tutulan" in written())
+        fingers.move(0, from)
+        fingers.lift(0)
+        assertEquals("öteki klip yerinde", left, project)
     }
 
     @Test

@@ -71,6 +71,9 @@ class TimelineView(context: Context, private var project: Project, private val l
         /** Kırpma bitti; kafa [frame] karesinde. */
         fun onDragEnd(frame: Int)
 
+        /** Sistem kırpmayı yarıda kesti: geri alınmalı, kafa da ilk karesine ([frame]) dönmeli. */
+        fun onDragCancel(frame: Int)
+
         fun onMove(clipId: Long, drop: Drop, start: Int)
     }
 
@@ -111,6 +114,11 @@ class TimelineView(context: Context, private var project: Project, private val l
         val revealed = selection != this.selection
         this.project = project
         this.selection = selection
+        // Öteki el tutulan klibi silmiş olabilir; taşınacak bir şey kalmadı.
+        if (mode == Mode.MOVE && project.findClip(dragged!!.id) == null) {
+            dragged = null
+            ignoreRest()
+        }
         // Kırparken sınır geri çekilmez ama uzayan kliple ilerler: kenarda bekleyen parmak kaydırmayı sürdürür.
         if (isTrimming) scroller.maxFrame = maxOf(scroller.maxFrame, project.duration) else limitPlayhead()
         geometry.clampScroll(project.layers.size)
@@ -169,7 +177,10 @@ class TimelineView(context: Context, private var project: Project, private val l
 
     /** Bir klip ucu sürükleniyor. */
     val isTrimming: Boolean get() = mode == Mode.TRIM
+    private val isHolding: Boolean get() = mode == Mode.TRIM || mode == Mode.MOVE
 
+    /** İlk değen parmağın numarası. Klibi o tutar; sonradan değen parmak onun sırasını değiştirebilir. */
+    private var holder = 0
     private var downX = 0f
     private var downY = 0f
     private var downFrame = 0
@@ -224,8 +235,12 @@ class TimelineView(context: Context, private var project: Project, private val l
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        lastX = event.x
-        lastY = event.y
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) holder = event.getPointerId(0)
+        val held = event.findPointerIndex(holder)
+        if (held >= 0) {
+            lastX = event.getX(held)
+            lastY = event.getY(held)
+        }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             fling.forceFinished(true)
             parent.requestDisallowInterceptTouchEvent(true)
@@ -242,15 +257,19 @@ class TimelineView(context: Context, private var project: Project, private val l
         }
         if (mode != Mode.ZOOM) gestures.onTouchEvent(event)
         when (event.actionMasked) {
-            MotionEvent.ACTION_POINTER_DOWN -> if (mode != Mode.TRIM && mode != Mode.MOVE) {
+            MotionEvent.ACTION_POINTER_DOWN -> if (!isHolding) {
                 mode = Mode.ZOOM
                 span = span(event)
             }
-            // Kalan parmakla kaydırmaya geçilmez; çizelge sıçramaz.
-            MotionEvent.ACTION_POINTER_UP -> span = 0f
+            MotionEvent.ACTION_POINTER_UP -> if (!isHolding) {
+                span = 0f
+            } else if (event.actionIndex == held) {
+                finish(cancelled = false)
+                ignoreRest()
+            }
             MotionEvent.ACTION_MOVE -> {
                 if (mode == Mode.ZOOM && event.pointerCount > 1) zoom(event)
-                if (mode == Mode.TRIM || mode == Mode.MOVE) {
+                if (isHolding) {
                     drag()
                     autoScroll.start()
                 }
@@ -259,6 +278,12 @@ class TimelineView(context: Context, private var project: Project, private val l
             MotionEvent.ACTION_CANCEL -> finish(cancelled = true)
         }
         return true
+    }
+
+    /** Ekranda kalan parmak bitmiş işi devralmaz, kaydırmaya da geçmez; çizelge sıçramaz. */
+    private fun ignoreRest() {
+        mode = Mode.ZOOM
+        span = 0f
     }
 
     /** Sistemin algılayıcısı parmaklar iyice açılmadan başlamadığı için ölçek burada hesaplanır. */
@@ -370,7 +395,7 @@ class TimelineView(context: Context, private var project: Project, private val l
         invalidate()
         if (finished == Mode.TRIM) {
             limitPlayhead()
-            listener.onDragEnd(geometry.frame)
+            if (cancelled) listener.onDragCancel(downFrame) else listener.onDragEnd(geometry.frame)
         }
         if (finished == Mode.MOVE && !cancelled) listener.onMove(clip!!.id, drop, dropStart)
     }

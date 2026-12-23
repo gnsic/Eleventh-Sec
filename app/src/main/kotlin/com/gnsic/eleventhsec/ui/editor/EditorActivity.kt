@@ -314,6 +314,13 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
         seek(frame)
     }
 
+    override fun onDragCancel() = session.cancelDrag(this)
+
+    override fun onDragCancel(frame: Int) {
+        session.cancelDrag(this)
+        seek(frame)
+    }
+
     override fun onMove(clipId: Long, drop: Drop, start: Int) {
         session.edit {
             when (drop) {
