@@ -21,9 +21,14 @@ JDK 21 ve Android SDK 36 gerekir.
 ./gradlew :app:assembleRelease     # app/build/outputs/apk/release/app-release.apk
 ```
 
-APK, güncellemeler üst üste kurulabilsin diye depodaki ortak geliştirme anahtarıyla (`app/dev.keystore`)
-imzalanır. Anahtar herkese açık olduğundan bu yalnızca kişisel kurulum içindir; mağazaya konacak sürüm
-için özel bir anahtar kullanın.
+Derlenen APK, güncellemeler üst üste kurulabilsin diye depodaki ortak geliştirme anahtarıyla
+(`app/dev.keystore`) imzalanır. Anahtar herkese açık olduğundan bu yalnızca kişisel kurulum içindir.
+
+0.1.0'dan sonraki sürümleri CI, yayımlamadan önce özel anahtarla yeniden imzalar. `app/signing-lineage`
+imzanın eski anahtardan yenisine devredildiğini kanıtlar; 0.1.0 bu sayede silinmeden güncellenir. Bu belge
+gizli değildir. Özel anahtar ve parolası yalnızca GitHub Secrets'ta (`RELEASE_KEYSTORE`, `RELEASE_PASSWORD`)
+ve sahibinin yedeklerinde durur; kaybolursa kurulu uygulamalar bir daha güncellenemez. Yeni anahtarla
+imzalı bir sürüm kurulduktan sonra üstüne yerelde derlenen APK kurulamaz.
 
 ## Yeni sürüm
 

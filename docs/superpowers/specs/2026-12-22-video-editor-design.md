@@ -130,7 +130,7 @@ Her aşama önce testleriyle yazılır, geçince commit'lenir (dal: `claude/grac
 - **Çözünürlük ve FPS** proje oluşturulduktan sonra değişmez.
 - **Medya kopyalanmaz**, yerinden okunur. Dosya silinirse klip "medya bulunamadı" olur ve yeniden bağlanabilir.
 - **Ad ve kimlik:** "Eleventh Sec", `com.gnsic.eleventhsec`. Arayüz dili telefona göre Türkçe veya İngilizce.
-- **İmza:** APK, güncellemeler üst üste kurulabilsin diye depodaki ortak geliştirme anahtarıyla imzalanır. Depo herkese açık olduğundan bu yalnızca kişisel kurulum içindir; Play Store için özel anahtar gerekir.
+- **İmza:** Derlenen APK depodaki ortak geliştirme anahtarıyla imzalanır (yalnızca kişisel kurulum). 0.1.0'dan sonraki yayınları CI özel anahtarla yeniden imzalar; `app/signing-lineage` eski anahtardan devri kanıtlar, kurulu sürüm silinmeden güncellenir.
 
 ## Sınırlar ve kapsam dışı
 
