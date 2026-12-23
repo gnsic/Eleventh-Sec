@@ -148,6 +148,20 @@ class VideoFramesTest {
         assertTrue("önbellekten: ${frames.stats.cacheHits}", frames.stats.cacheHits >= 17)
     }
 
+    /** Önbellek doluyken yer açmak için, o anda gösterilen kare atılmamalı. */
+    @Test
+    fun steppingWithManyLayersShowsTheRightFrames() {
+        val base = project("n30.mp4")
+        val asset = base.assets.values.single()
+        val p = base.insertMedia(listOf(asset), 30, null)!!.project.insertMedia(listOf(asset), 60, null)!!.project
+        frames.cacheBytes = 20L * 320 * 180 * 4
+        var frame = 200
+        for (step in listOf(-1, -1, -5, 2, -7, 3, -8, -2, 1, -6, -3, 2, -8, -1, -4, 3, -7, -7, 1, -2, -8, 2, -5, -1)) {
+            frame += step
+            assertEquals("kare $frame", listOf(frame - 60, frame - 30, frame), numbers(p, frame, browsing = true).values.sorted())
+        }
+    }
+
     @Test
     fun cacheIsNotUsedWhenItWouldLookBlurry() {
         val p = project("n30.mp4")
@@ -181,11 +195,29 @@ class VideoFramesTest {
         assertTrue("istek: ${frames.stats.decodes}", frames.stats.decodes <= 5)
     }
 
+    /** Dışa aktarma, gösterilmeden geçilen karelerden işin sürdüğünü anlar. Bu dosyada tek anahtar kare var. */
+    @Test
+    fun framesDecodedOnTheWayCountAsProgress() {
+        numbers(project("n2997.mp4"), 100)
+        assertTrue("çözülen: ${frames.progress}", frames.progress >= 100)
+    }
+
     @Test
     fun idleDecodersAreClosed() {
         val p = project("n30.mp4", "n60.mp4", "n24.mp4", "n2997.mp4", "vfr.mp4")
         for (clip in p.all) assertEquals(1, numbers(p, clip.start).size)
         assertTrue("açık çözücü: ${frames.stats.decoders}", frames.stats.decoders <= 3)
+    }
+
+    /** Havuz doluyken bir katman için kapatılan çözücü, aynı karede diğer katmana verilmemeli. */
+    @Test
+    fun farJumpWithAFullPoolShowsEveryLayer() {
+        val (a0, a1, a2, b0, b1) = listOf("n30.mp4", "n60.mp4", "n24.mp4", "n2997.mp4", "vfr.mp4")
+            .map { MediaProbe.probe(context, TestMedia.uri(it))!!.copy(durationUs = 2_000_000) }
+        val lower = Project("p", "Test", 320, 180, FrameRate.FPS_30).insertMedia(listOf(a0, a1, a2), 0, null)!!.project
+        val p = lower.insertMedia(listOf(b0, b1.copy(durationUs = 4_000_000)), 0, null)!!.project
+        for (frame in listOf(0, 60, 120, 90)) assertEquals("kare $frame", 2, numbers(p, frame).size)
+        for (frame in listOf(20, 21)) assertEquals(listOf(frame, frame), numbers(p, frame).values.toList())
     }
 
     @Test

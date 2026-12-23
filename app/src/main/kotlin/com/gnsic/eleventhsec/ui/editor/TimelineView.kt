@@ -126,6 +126,7 @@ class TimelineView(context: Context, private var project: Project, private val l
 
     /** Kafayı [frame] karesine getirir. */
     fun moveTo(frame: Int) {
+        fling.forceFinished(true)
         scroller.moveTo(frame)
         geometry.frame = scroller.frame
         invalidate()

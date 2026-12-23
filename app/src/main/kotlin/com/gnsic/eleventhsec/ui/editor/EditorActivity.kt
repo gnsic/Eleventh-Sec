@@ -24,7 +24,7 @@ import android.widget.Toast
 import com.gnsic.eleventhsec.R
 import com.gnsic.eleventhsec.core.edit.EditSession
 import com.gnsic.eleventhsec.core.edit.Selection
-import com.gnsic.eleventhsec.core.edit.insertMedia
+import com.gnsic.eleventhsec.core.edit.insertMediaInto
 import com.gnsic.eleventhsec.core.edit.insertText
 import com.gnsic.eleventhsec.core.edit.move
 import com.gnsic.eleventhsec.core.edit.moveToNewLayer
@@ -274,6 +274,8 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
 
     override fun onPlayingChanged(playing: Boolean) {
         timeline.media.paused = playing
+        // Savrulan çizelge kaymayı sürdürüp oynatmayı hemen durdururdu.
+        if (playing) timeline.moveTo(frame)
         if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         refreshFrame()
@@ -412,15 +414,9 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
         }
     }
 
-    /** Kafanın yerine ekler. İstenen katmanda orada yer yoksa katmanın sonuna. */
     private fun insert(media: List<Asset>, layerId: Long?) {
         val at = frame
-        session.create { project ->
-            val created = project.insertMedia(media, at, layerId)
-            val end = layerId?.let { project.layer(it)?.clips?.lastOrNull()?.end }
-            if (end == null || created == null || created.project.layerOf(created.id)?.id == layerId) created
-            else project.insertMedia(media, end, layerId)
-        }
+        session.create { it.insertMediaInto(media, at, layerId) }
         clip?.let { seek(it.start) }
     }
 

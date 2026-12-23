@@ -67,6 +67,11 @@ class VideoDecoder(
     var failure: Exception? = null
         private set
 
+    /** Gösterilmeyenler de içinde, çözülen kare sayısı. */
+    @Volatile
+    var progress = 0L
+        private set
+
     @Volatile
     private var syncs = LongArray(0)
 
@@ -233,6 +238,7 @@ class VideoDecoder(
             feed()
             val out = codec.dequeueOutputBuffer(info, 5_000)
             if (out < 0) continue
+            progress++
             val pts = track.fromCodec(info.presentationTimeUs)
             outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
             if (outputEnded && info.size == 0) {

@@ -85,6 +85,9 @@ class VideoFrames(
 
     val stats get() = Stats(slots.size, coldStarts, decodes, cacheHits)
 
+    /** Çözücülerin çözdüğü toplam kare; değiştikçe iş ilerliyordur. */
+    val progress: Long get() = slots.sumOf { it.decoder.progress }
+
     /** Açılamayan ya da çözülemeyen dosyaların kimlikleri. */
     val broken: Set<Long> get() = failures.keys.filter(::isBroken).mapTo(HashSet()) { it.id }
 
@@ -169,9 +172,13 @@ class VideoFrames(
         return if (back in 1..BACK_STEP_US && fits(need)) HISTORY else 0
     }
 
-    private fun open(asset: Asset, free: Set<Slot>): Slot {
+    /** Yer açmak için kapatılan çözücü [free] içinden de çıkar; yoksa aynı karenin başka bir klibine verilirdi. */
+    private fun open(asset: Asset, free: MutableSet<Slot>): Slot {
         if (slots.size >= MAX_OPEN) {
-            free.filter { it !in reserved.values }.minByOrNull { it.usedAt }?.let(::close)
+            free.filter { it !in reserved.values }.minByOrNull { it.usedAt }?.let {
+                free -= it
+                close(it)
+            }
         }
         val failed = failures[asset] ?: 0
         val decoder = VideoDecoder(context, asset, realtime, arrivalHandler, preferSoftware = failed > 0) {
@@ -237,7 +244,7 @@ class VideoFrames(
             retry(need, shot)
             return need.slot == null
         }
-        return slot.decoder.latch(need.request!!) { frame -> if (shot.browsing) store(need, slot, frame) }
+        return slot.decoder.latch(need.request!!) { frame -> if (shot.browsing) store(need, slot, frame, shot) }
     }
 
     /** Hatadan sonra önce yazılım çözücüsü denenir; dosya hiç açılamıyorsa klip boş geçilir. */
@@ -284,19 +291,22 @@ class VideoFrames(
         cacheHits++
     }
 
-    private fun store(need: Need, slot: Slot, frame: VideoDecoder.Frame) {
+    /** Yer açılırken [shot] karesinin gösterdikleri atılmaz; onlardan başka atılacak kalmadıysa kare saklanmaz. */
+    private fun store(need: Need, slot: Slot, frame: VideoDecoder.Frame, shot: Shot) {
         if (!fits(need)) return
-        val old = cache.firstOrNull { it.asset == need.asset && it.frame.pts == frame.pts }
+        val old = cache.filter { it.asset == need.asset && it.frame.pts == frame.pts }.maxByOrNull { it.target.width }
         if (old != null && old.target.width >= need.width) return
         val bytes = need.width.toLong() * need.height * 4
+        val shown = shot.needs.mapNotNullTo(HashSet()) { it.cached }
+        if (shown.sumOf { it.bytes } + bytes > cacheBytes) return
         var spare: RenderTarget? = null
         fun drop(entry: Cached) {
             cache -= entry
             if (spare == null && entry.target.width == need.width && entry.target.height == need.height) spare = entry.target
             else entry.target.close()
         }
-        old?.let(::drop)
-        while (cache.isNotEmpty() && cache.sumOf { it.bytes } + bytes > cacheBytes) drop(cache.minBy { it.usedAt })
+        if (old != null && old !in shown) drop(old)
+        while (cache.sumOf { it.bytes } + bytes > cacheBytes) drop(cache.filter { it !in shown }.minBy { it.usedAt })
         val target = spare ?: RenderTarget(need.width, need.height)
         compositor.copy(slot.decoder.image(1f, 1f)!!, target)
         cache += Cached(need.asset, frame, target).also { it.usedAt = clock }

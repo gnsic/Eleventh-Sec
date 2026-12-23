@@ -1,7 +1,12 @@
 package com.gnsic.eleventhsec.player
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.media.ImageReader
+import android.net.Uri
 import android.opengl.GLES30
 import android.os.Handler
 import android.os.HandlerThread
@@ -200,6 +205,53 @@ class PreviewEngineTest {
         waitShown(149)
         assertTrue("${screen.shown}", screen.shown.all { it in 0..14 || it in 120..149 })
         assertIncreasing("gösterilen", screen.shown.distinct())
+    }
+
+    /** Kesmeden sonra, hazırlanmış çözücü sürdürülmeli; aynı video için ikincisi açılmamalı. */
+    @Test
+    fun passingACutOpensNoExtraDecoder() {
+        val p = Project("p", "Test", 320, 180, FrameRate.FPS_30).insertMedia(
+            listOf("n30.mp4", "n60.mp4").map { MediaProbe.probe(context, TestMedia.uri(it))!!.copy(durationUs = 1_500_000) }, 0, null,
+        )!!.project
+        val engine = open(p)
+        waitShown(0)
+        var most = 0
+        main { engine.play() }
+        waitFor("bitiş", 60) {
+            most = maxOf(most, engine.stats.decoders)
+            playing == listOf(true, false)
+        }
+        assertEquals("aynı anda açık çözücü", 2, most)
+    }
+
+    /** Büyük fotoğrafın çözülmesi birkaç kare sürer; sırası gelmeden önce yüklenmiş olmalı. */
+    @Test
+    fun photosAreReadyWhenTheirTurnComes() {
+        val file = File(context.cacheDir, "foto.png")
+        val number = 500
+        val photo = Bitmap.createBitmap(4000, 2250, Bitmap.Config.ARGB_8888)
+        val white = Paint().apply { color = Color.WHITE }
+        val canvas = Canvas(photo).apply { drawColor(Color.BLACK) }
+        for (bar in listOf(0, 14) + (0 until 12).filter { number shr it and 1 == 1 }.map { it + 2 }) {
+            canvas.drawRect(bar * 250f, 0f, (bar + 1) * 250f, 2250f, white)
+        }
+        file.outputStream().use { photo.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        photo.recycle()
+        try {
+            val media = listOf(
+                MediaProbe.probe(context, TestMedia.uri("n30.mp4"))!!.copy(durationUs = 1_500_000),
+                MediaProbe.probe(context, Uri.fromFile(file))!!,
+            )
+            val p = Project("p", "Test", 320, 180, FrameRate.FPS_30).insertMedia(media, 0, null)!!.project
+            val engine = open(p.trimEnd(p.all[1].id, 75))
+            waitShown(0)
+            main { engine.play() }
+            waitFor("bitiş", 60) { playing == listOf(true, false) }
+            waitShown(number)
+            assertTrue("fotoğrafın yeri boş kaldı: ${screen.shown}", -1 !in screen.shown)
+        } finally {
+            file.delete()
+        }
     }
 
     @Test

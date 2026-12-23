@@ -19,6 +19,7 @@ import com.gnsic.eleventhsec.core.model.Project
 import com.gnsic.eleventhsec.core.plan.AudioPlanner
 import com.gnsic.eleventhsec.core.plan.AudioRun
 import com.gnsic.eleventhsec.core.time.SAMPLE_RATE
+import com.gnsic.eleventhsec.core.time.StallWatch
 import com.gnsic.eleventhsec.gl.EglCore
 import com.gnsic.eleventhsec.gl.RenderTarget
 import com.gnsic.eleventhsec.media.AudioFeed
@@ -189,12 +190,15 @@ class Exporter(
         }
     }
 
-    /** Dışa aktarma kare atlamaz: her video karesi gelene kadar beklenir, gelmiyorsa işlem başarısız olur. */
+    /**
+     * Dışa aktarma kare atlamaz: her video karesi gelene kadar beklenir. Uzun aralıklı anahtar kareler yavaş
+     * telefonda tek kareyi dakikalarca geciktirebilir; yalnızca hiçbir şey çözülmüyorsa işlem başarısız olur.
+     */
     private fun await(renderer: FrameRenderer, prepared: FrameRenderer.Prepared) {
-        val deadline = System.nanoTime() + FRAME_TIMEOUT_NS
+        val watch = StallWatch(STALL_NS)
         while (!renderer.await(prepared, 200)) {
             if (stopped) return
-            if (System.nanoTime() > deadline) throw ExportException(ExportFailure.OTHER, "kare ${prepared.frame}")
+            if (watch.isStalled(renderer.videos.progress, System.nanoTime())) throw ExportException(ExportFailure.OTHER, "kare ${prepared.frame}")
         }
         renderer.videos.broken.firstOrNull()?.let { throw unavailable(project.assets.getValue(it)) }
     }
@@ -308,7 +312,7 @@ class Exporter(
 
         /** Android'in yazılım AAC-LC kodlayıcısının gecikmesi; API 29 ve 35'te uçtan uca testle ölçülür. */
         private const val ENCODER_DELAY = 2048
-        private const val FRAME_TIMEOUT_NS = 20_000_000_000L
+        private const val STALL_NS = 20_000_000_000L
 
         /** Durdurulan kodlayıcının akışı bitirmesi en çok bu kadar beklenir. */
         private const val CLOSE_TIMEOUT_NS = 2_000_000_000L

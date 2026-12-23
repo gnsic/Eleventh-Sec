@@ -69,6 +69,10 @@ jobs:
         with:
           name: test-apks
           path: app/build/outputs/apk
+      - uses: actions/download-artifact@v7
+        with:
+          name: eleventh-sec-apk
+          path: app/build/outputs/apk/release
       - name: KVM iznini aç
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -94,7 +98,9 @@ jobs:
           ram-size: 4096M
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: python3 tools/device-tests.py --out device-tests
+          script: |
+            python3 tools/device-tests.py --out device-tests
+            python3 tools/release-smoke.py --out device-tests
       - name: Dışa aktarılan videoları ffprobe ile denetle
         run: |
           sudo apt-get update -q

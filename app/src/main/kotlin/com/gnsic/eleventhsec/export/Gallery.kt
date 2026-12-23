@@ -23,7 +23,7 @@ class Gallery(private val context: Context) {
 
     /** [name]: uzantısız ad. Aynı adda dosya varsa sistem sonuna numara ekler. */
     fun create(name: String): Uri {
-        unfinished?.let(::delete)
+        unfinished?.let(::discard)
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.mp4")
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
@@ -40,6 +40,13 @@ class Gallery(private val context: Context) {
         resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         forget(uri)
     }
+
+    /** Önceki süreçten kalan [unfinished] dosyasını siler; süreç tam yayımladıktan sonra öldüyse video kalır. */
+    fun discard(uri: Uri) = if (isPublished(uri)) forget(uri) else delete(uri)
+
+    private fun isPublished(uri: Uri): Boolean =
+        resolver.query(uri, arrayOf(MediaStore.MediaColumns.IS_PENDING), null, null, null)
+            ?.use { it.moveToFirst() && it.getInt(0) == 0 } == true
 
     fun delete(uri: Uri) {
         try {

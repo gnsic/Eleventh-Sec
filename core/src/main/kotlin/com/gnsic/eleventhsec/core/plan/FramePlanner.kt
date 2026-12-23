@@ -2,6 +2,7 @@ package com.gnsic.eleventhsec.core.plan
 
 import com.gnsic.eleventhsec.core.model.Clip
 import com.gnsic.eleventhsec.core.model.Content
+import com.gnsic.eleventhsec.core.model.ImageContent
 import com.gnsic.eleventhsec.core.model.Layer
 import com.gnsic.eleventhsec.core.model.LayerKind
 import com.gnsic.eleventhsec.core.model.Project
@@ -62,7 +63,7 @@ object FramePlanner {
         for (layer in project.layers) {
             if (layer.kind != LayerKind.VISUAL || layer.hidden) continue
             for ((i, clip) in layer.clips.withIndex()) {
-                val shownAt = clip.start - (clip.transitionIn?.framesBefore ?: 0)
+                val shownAt = clip.shownAt
                 if (shownAt > frame + horizon) break
                 if (shownAt <= frame || clip.content !is VideoContent) continue
                 if (i > 0 && clip.continuesSource(layer.clips[i - 1])) continue
@@ -72,6 +73,23 @@ object FramePlanner {
         }
         return out
     }
+
+    /** [frame] karesinden sonraki [horizon] karede ilk kez görünecek görseller, ilk kareleriyle. */
+    fun upcomingImages(project: Project, frame: Int, horizon: Int): List<ClipPlan> {
+        val out = ArrayList<ClipPlan>()
+        for (layer in project.layers) {
+            if (layer.kind != LayerKind.VISUAL || layer.hidden) continue
+            for ((i, clip) in layer.clips.withIndex()) {
+                val shownAt = clip.shownAt
+                if (shownAt > frame + horizon) break
+                if (shownAt > frame && clip.content is ImageContent) out += clipPlan(project, layer, i, shownAt)
+            }
+        }
+        return out
+    }
+
+    /** Klibin ilk göründüğü kare: varsa geçişinin başı. */
+    private val Clip.shownAt get() = start - (transitionIn?.framesBefore ?: 0)
 
     /**
      * [from] ve sonrasında, görünen videoların önceki kareleri çözmeden gösterilebileceği ilk kare:

@@ -342,8 +342,8 @@ private class SpeedPanel(context: Context, editor: Editor) : Panel(context, edit
 @SuppressLint("ViewConstructor")
 private class FadePanel(context: Context, editor: Editor) : Panel(context, editor) {
     private val fps = editor.project.frameRate.fps
-    private val fadeIn = fade(R.string.fade_in) { clip, frames -> frames to clip.fadeOut.length }
-    private val fadeOut = fade(R.string.fade_out) { clip, frames -> clip.fadeIn.length to frames }
+    private val fadeIn = fade(R.string.fade_in) { frames -> frames to null }
+    private val fadeOut = fade(R.string.fade_out) { frames -> null to frames }
 
     init {
         add(fadeIn, MATCH_PARENT)
@@ -351,18 +351,18 @@ private class FadePanel(context: Context, editor: Editor) : Panel(context, edito
         refresh()
     }
 
-    private fun fade(title: Int, lengths: (Clip, Int) -> Pair<Int, Int>) =
+    private fun fade(title: Int, lengths: (Int) -> Pair<Int?, Int?>) =
         SliderRow(context, title, SliderScale(0f, 1f), 0f..MAX_SECONDS * fps.toFloat(), { frames(context, it.roundToInt()) }) { value, done ->
             val clip = editor.clip ?: return@SliderRow
-            val (start, end) = lengths(clip, value.roundToInt())
+            val (start, end) = lengths(value.roundToInt())
             apply(done) { it.setFade(clip.id, start, end) }
         }
 
     override fun refresh() {
         val clip = editor.clip ?: return
         val scale = SliderScale(0f, minOf(clip.duration, SLIDER_SECONDS * fps).toFloat())
-        fadeIn.show(clip.fadeIn.length.toFloat(), scale)
-        fadeOut.show(clip.fadeOut.length.toFloat(), scale)
+        fadeIn.show(clip.fadeIn.visible.toFloat(), scale)
+        fadeOut.show(clip.fadeOut.visible.toFloat(), scale)
     }
 
     private companion object {

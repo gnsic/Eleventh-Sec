@@ -42,6 +42,7 @@ sayfasında yayımlar. Sürüm artmadıysa yeni yayın açılmaz.
 ./gradlew :core:test                                      # model, düzenleme, planlama, ses (saniyeler sürer)
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 python3 tools/device-tests.py                             # bağlı telefonda ya da emülatörde
+./gradlew :app:assembleRelease && python3 tools/release-smoke.py  # küçültülmüş APK; yalnızca `adb root` veren emülatörde
 python3 tools/testmedia/verify.py build/device-tests/files  # dışa aktarılanları ffprobe ile denetler
 node tools/shaders/check.cjs                              # 32 geçişi Chromium'da (WebGL2) denetler; Playwright gerekir
 ```
