@@ -86,7 +86,7 @@ class ProjectListActivity : Activity() {
         val gallery = Gallery(applicationContext)
         val leftover = gallery.unfinished
         projects.io.execute {
-            leftover?.let(gallery::delete)
+            leftover?.let(gallery::discard)
             projects.releaseUnused()
         }
     }

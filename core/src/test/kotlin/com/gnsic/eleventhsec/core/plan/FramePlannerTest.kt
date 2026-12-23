@@ -201,6 +201,19 @@ class FramePlannerTest {
         assertTrue(FramePlanner.upcomingVideos(hidden, 299, 200).isEmpty())
     }
 
+    @Test
+    fun `yaklasan butun gorseller onceden bildirilir`() {
+        val p = emptyProject().insertMedia(listOf(video("a"), image("b"), image("c"), video("d")), 0, null)!!.project
+        val (_, b, c) = p.clips
+        val near = b.start - 10
+        assertTrue(FramePlanner.upcomingImages(p, near, 9).isEmpty())
+        assertEquals(listOf(b.id), FramePlanner.upcomingImages(p, near, 10).map { it.clipId })
+        assertEquals("kısa fotoğraflar art arda", listOf(b.id, c.id), FramePlanner.upcomingImages(p, near, 10 + b.duration).map { it.clipId })
+        assertEquals("başlamış görsel yaklaşan sayılmaz", listOf(c.id), FramePlanner.upcomingImages(p, b.start, b.duration).map { it.clipId })
+        val hidden = p.updateLayer(p.layers.single().id) { it.copy(hidden = true) }
+        assertTrue(FramePlanner.upcomingImages(hidden, near, 1000).isEmpty())
+    }
+
     /** Her saniye başında anahtar kare. */
     private val everySecond = { _: Long, us: Long -> (us + 999_999) / 1_000_000 * 1_000_000 }
 

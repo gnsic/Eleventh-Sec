@@ -47,6 +47,14 @@ class FrameRenderer(
         return Prepared(project, frame, plan, pixelScale, videos.request(project, plan, pixelScale, browsing))
     }
 
+    /** [frame] karesinden sonraki [horizon] karede ilk kez görünecek video ve görselleri şimdiden hazırlar. */
+    fun anticipate(project: Project, frame: Int, pixelScale: Float, horizon: Int) {
+        videos.anticipate(project, frame, horizon)
+        for (clip in FramePlanner.upcomingImages(project, frame, horizon)) {
+            project.assets[(clip.content as ImageContent).assetId]?.let { stills.image(it, clip.scale * pixelScale) }
+        }
+    }
+
     fun isReady(prepared: Prepared): Boolean = videos.isReady(prepared.shot)
 
     fun await(prepared: Prepared, timeoutMs: Long): Boolean = videos.await(prepared.shot, timeoutMs)

@@ -274,6 +274,8 @@ class EditorActivity : Activity(), Editor, PreviewEngine.Listener, TimelineView.
 
     override fun onPlayingChanged(playing: Boolean) {
         timeline.media.paused = playing
+        // Savrulan çizelge kaymayı sürdürüp oynatmayı hemen durdururdu.
+        if (playing) timeline.moveTo(frame)
         if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         refreshFrame()

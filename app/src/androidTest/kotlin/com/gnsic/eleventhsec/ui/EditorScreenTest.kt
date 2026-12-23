@@ -384,6 +384,51 @@ class EditorScreenTest {
         ui.tap(R.string.pause)
     }
 
+    /** Sonuna savrularak varılamayacak uzunlukta bir çizelgeyi savurur ve gerçekten kaymaya başlamasını bekler. */
+    private fun fling() {
+        open { p ->
+            val long = p.insertMedia(listOf(probe("quad.png")), 0, null)!!.project
+            long.copy(layers = long.layers.map { l -> l.copy(clips = l.clips.map { it.copy(duration = 30_000) }) })
+        }
+        seek(20)
+        val timeline = ui.view<TimelineView>(editor!!)
+        val from = ui.main {
+            val y = timeline.height * 0.8f
+            val down = SystemClock.uptimeMillis() - 60
+            fun send(action: Int, x: Float, after: Long) {
+                val event = MotionEvent.obtain(down, down + after, action, timeline.width * x, y, 0)
+                timeline.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            send(MotionEvent.ACTION_DOWN, 0.9f, 0)
+            for (i in 1..5) send(MotionEvent.ACTION_MOVE, 0.9f - 0.06f * i, i * 10L)
+            send(MotionEvent.ACTION_UP, 0.6f, 55)
+            editor!!.frame
+        }
+        ui.waitUntil("çizelge savrulmadı") { editor!!.frame > from }
+    }
+
+    @Test
+    fun playingStopsTheTimelineFromCoasting() {
+        fling()
+        val from = ui.main {
+            editor!!.onPlayPause()
+            editor!!.frame
+        }
+        SystemClock.sleep(1_500)
+        assertTrue("oynatma kendiliğinden durdu", ui.isShown(ui.string(R.string.pause)))
+        ui.waitUntil("oynamadı") { editor!!.frame > from }
+        ui.tap(R.string.pause)
+    }
+
+    @Test
+    fun jumpingStopsTheTimelineFromCoasting() {
+        fling()
+        seek(0)
+        SystemClock.sleep(1_000)
+        assertEquals(0, ui.main { editor!!.frame })
+    }
+
     @Test
     fun unreadableProjectClosesInsteadOfCrashing() {
         val file = java.io.File(ui.context.filesDir, "projects/bozuk.json").apply {

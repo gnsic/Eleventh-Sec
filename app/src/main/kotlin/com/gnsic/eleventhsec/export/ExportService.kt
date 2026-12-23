@@ -62,11 +62,17 @@ class ExportService : Service() {
         current = job
         timedOut = false
         notifications.cancel(RESULT_ID)
-        startForeground(
-            PROGRESS_ID, progress(job, ExportState.Running(0f, null)),
-            if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-            else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-        )
+        try {
+            startForeground(
+                PROGRESS_ID, progress(job, ExportState.Running(0f, null)),
+                if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+                else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } catch (e: IllegalStateException) {
+            // Android 12 ve sonrası: uygulama arka planda kaldıysa ya da günlük süre dolduysa izin verilmez.
+            Log.e("ExportService", "hizmet ön plana alınamadı", e)
+            return end(job, ExportState.Failed(ExportFailure.OTHER, e.message.orEmpty()))
+        }
         awake.acquire(LIMIT_MS)
         thread(name = "export") {
             val result = work(job)

@@ -1,5 +1,6 @@
 package com.gnsic.eleventhsec.export
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -75,6 +76,38 @@ class GalleryTest {
             throw AssertionError("yarım dosya duruyor")
         } catch (_: FileNotFoundException) {
         }
+    }
+
+    /** Süreç, dosya galeride göründükten hemen sonra ve kayıt silinmeden önce ölmüş gibi. */
+    private fun publishedJustBeforeDying(): Uri {
+        val uri = create("Bitmiş ${System.nanoTime()}")
+        write(uri, 100)
+        context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        assertEquals(uri, Gallery(context).unfinished)
+        return uri
+    }
+
+    private fun assertKept(uri: Uri) =
+        assertEquals(100L, context.contentResolver.openFileDescriptor(uri, "r")!!.use { it.statSize })
+
+    @Test
+    fun openingTheAppKeepsAVideoThatWasAlreadyPublished() {
+        val uri = publishedJustBeforeDying()
+        val ui = Ui()
+        val list = ui.instrumentation.startActivitySync(
+            Intent(context, ProjectListActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        ui.waitUntil("kayıt duruyor") { gallery.unfinished == null }
+        ui.close(list)
+        assertKept(uri)
+    }
+
+    @Test
+    fun theNextExportKeepsAVideoThatWasAlreadyPublished() {
+        val uri = publishedJustBeforeDying()
+        val next = create("Sonraki")
+        assertKept(uri)
+        assertEquals(next, gallery.unfinished)
     }
 
     /** Android bekleyen dosyaları bir süre sonra kendi de siler; kayıt o zaman bizde kalır ama galeride yoktur. */

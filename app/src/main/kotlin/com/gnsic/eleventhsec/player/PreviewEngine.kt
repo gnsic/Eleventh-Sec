@@ -229,7 +229,9 @@ class PreviewEngine(private val context: Context, project: Project, private val 
     }
 
     private fun prepare(project: Project, frame: Int, browsing: Boolean) =
-        renderer.prepare(project, frame, width.toFloat() / project.width, browsing)
+        renderer.prepare(project, frame, pixelScale(project), browsing)
+
+    private fun pixelScale(project: Project) = width.toFloat() / project.width
 
     /** Sürücünün bildirdiği hata önizlemede en çok bir kareye mal olur; aynı hata dışa aktarmayı durdurur. */
     private inline fun drawing(draw: () -> Unit) = try {
@@ -344,7 +346,8 @@ class PreviewEngine(private val context: Context, project: Project, private val 
                 shown = next.frame
                 pacer.shown(shown)
                 next = prepare(project, pacer.next(frame), browsing = false)
-                renderer.videos.anticipate(project, shown, project.frameRate.fps)
+                // Az önce istenen kareden sonrası: onun klipleri çözücülerini artık almıştır.
+                renderer.anticipate(project, next.frame, pixelScale(project), project.frameRate.fps)
             }
             pending = next
         }
