@@ -119,6 +119,27 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           name: eleventh-sec-apk
+      # Eski anahtar herkese açık. İmza app/signing-lineage ile özel anahtara devredilir; kurulu 0.1.0 üstüne güncellenir.
+      - name: Özel anahtarla imzala
+        env:
+          KEYSTORE: ${{ secrets.RELEASE_KEYSTORE }}
+          PASSWORD: ${{ secrets.RELEASE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::RELEASE_KEYSTORE ve RELEASE_PASSWORD gizli değerleri gerekli"; exit 1
+          fi
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          # Varsayılan, yeni anahtarı yalnızca Android 13 ve sonrasında kullanır; 28 hepsini kapsar.
+          "$signer" sign --rotation-min-sdk-version 28 --lineage app/signing-lineage \
+            --ks app/dev.keystore --ks-pass pass:android --ks-key-alias androiddebugkey \
+            --next-signer --ks "$RUNNER_TEMP/release.jks" --ks-pass env:PASSWORD --ks-key-alias eleventhsec \
+            app-release.apk
+          expected=$("$signer" lineage --in app/signing-lineage --print-certs | sed -n 's/.*SHA-256 digest: //p' | tail -1)
+          certs=$("$signer" verify --print-certs app-release.apk)
+          echo "$certs"
+          grep -qF "certificate SHA-256 digest: ${expected:?devir belgesi okunamadı}" <<< "$certs"
       - name: Bu sürüm yayımlanmamışsa yayımla
         env:
           GH_TOKEN: ${{ github.token }}
