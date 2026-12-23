@@ -66,6 +66,10 @@ class Exporter(
     @Volatile
     private var rendered = 0
 
+    /** Çizim kodlayıcıya kare veriyor olabilir. */
+    @Volatile
+    private var rendering = true
+
     private lateinit var muxer: TrackMuxer
 
     private val stopped get() = cancelled || failure.get() != null
@@ -152,6 +156,8 @@ class Exporter(
             if (!stopped) encoder.codec.signalEndOfInputStream()
         } catch (e: Throwable) {
             failure.compareAndSet(null, e)
+        } finally {
+            rendering = false
         }
         drain.join()
         return written
@@ -190,19 +196,26 @@ class Exporter(
         renderer.videos.broken.firstOrNull()?.let { throw unavailable(project.assets.getValue(it)) }
     }
 
-    /** Kodlayıcının çıktısını dosyaya taşır; yazılan kare sayısını döndürür. */
+    /**
+     * Kodlayıcının çıktısını dosyaya taşır; yazılan kare sayısını döndürür. Durdurulunca yazmaz ama çizim
+     * bitene kadar boşaltmayı sürdürür: dolu kodlayıcıya kare vermek sonsuza dek bekler.
+     */
     private fun drain(codec: MediaCodec): Int {
         val info = MediaCodec.BufferInfo()
         var track = -1
         var written = 0
-        while (!stopped) {
+        while (rendering || !stopped) {
             val index = codec.dequeueOutputBuffer(info, 10_000)
-            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) track = muxer.addTrack(codec.outputFormat)
-            if (index < 0) continue
-            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
-                muxer.write(track, codec.getOutputBuffer(index)!!, info)
-                written++
+            try {
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) track = muxer.addTrack(codec.outputFormat)
+                if (index >= 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
+                    muxer.write(track, codec.getOutputBuffer(index)!!, info)
+                    written++
+                }
+            } catch (e: Exception) {
+                failure.compareAndSet(null, e)
             }
+            if (index < 0) continue
             codec.releaseOutputBuffer(index, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }

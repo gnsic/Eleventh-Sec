@@ -39,8 +39,12 @@ import com.gnsic.eleventhsec.core.plan.ClipPlan
 import com.gnsic.eleventhsec.core.plan.FramePlanner
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -245,6 +249,31 @@ class ExporterTest {
             } catch (_: ExportCancelled) {
             }
         }
+    }
+
+    /** Durdurma, kare tam kodlayıcıya verilirken de gelebilir; çizim dolu kodlayıcıyı sonsuza dek beklememeli. */
+    @Test
+    fun stoppingWhileAFrameIsHandedOverNeverHangs() {
+        val p = project("n30.mp4", width = 1280, height = 720)
+        val out = TestOutput.file("stop.mp4")
+        for (round in 0 until 24) {
+            ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE).use { fd ->
+                val exporter = Exporter(context, p, ExportSettings(), fd.fileDescriptor)
+                val started = CountDownLatch(1)
+                val work = thread {
+                    try {
+                        exporter.run { started.countDown() }
+                    } catch (_: ExportCancelled) {
+                    }
+                }
+                assertTrue("$round. dışa aktarma başlamadı", started.await(60, TimeUnit.SECONDS))
+                Thread.sleep(round * 7L)
+                exporter.cancel()
+                work.join(20_000)
+                assertFalse("$round. iptal takıldı", work.isAlive)
+            }
+        }
+        out.delete()
     }
 
     private fun failure(name: String, flags: Int, leastSpace: Long? = null, largestFile: Long? = null): ExportException {
